@@ -1,0 +1,15 @@
+[package]
+name = "gameshift-layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Implicit Vulkan layer recording game session statistics for GameShift"
+
+[lib]
+name = "gameshift_layer"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gameshift-games.workspace = true
+ash = { version = "0.38", default-features = false, features = ["std", "debug"] }
+libc = "0.2"

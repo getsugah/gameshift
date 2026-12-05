@@ -8,6 +8,8 @@ mod gloss_card;
 mod aurelia_visual_tests;
 mod hardware_colors;
 mod workspace_nav;
+mod icons;
+mod home_cards;
 mod bench_process;
 mod benchmark;
 mod benchmark_dashboard;
@@ -30,6 +32,7 @@ mod home_fan;
 mod sensor_discovery_tests;
 mod overview;
 mod overview_capture;
+mod games_page;
 mod presentation;
 mod profiles_page;
 mod system_lab;
@@ -255,6 +258,7 @@ fn build_ui(app: &adw::Application) {
         profiles_page::session_open();
     }
     live_settings::initialize();
+    load_fonts();
     let provider = gtk::CssProvider::new();
     provider.load_from_data(include_str!("style.css"));
     if let Some(display) = gtk::gdk::Display::default() {
@@ -282,19 +286,14 @@ fn build_ui(app: &adw::Application) {
     stack.set_transition_type(gtk::StackTransitionType::None);
     stack.set_transition_duration(0);
     let sidebar=workspace_nav::sidebar(&stack);
-    let navigation=workspace_nav::top(&stack);
     let workspace=gtk::Box::new(gtk::Orientation::Horizontal,0);
     workspace.set_vexpand(true);workspace.append(&sidebar);
 
     let layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
     layout.add_css_class("gs-content");
     layout.set_hexpand(true);
-    let header = adw::HeaderBar::new();
-    header.add_css_class("flat");
     let title = gtk::Label::new(Some("Accueil"));
     title.set_widget_name("gameshift-window-title");
-    title.add_css_class("dim-label");
-    header.set_title_widget(Some(&title));
     let title_weak = title.downgrade();
     stack.connect_visible_child_name_notify(move |stack| {
         if let Some(title) = title_weak.upgrade() {
@@ -304,6 +303,7 @@ fn build_ui(app: &adw::Application) {
                 Some("profiles") => "Profils GPU",
                 Some("Processeur") => "CPU",
                 Some("Carte graphique") => "GPU",
+                Some("games") => "Jeux",
                 Some("Système") => "Système",
                 Some("Mémoire") => "Mémoire",
                 Some("Stockage") => "Stockage",
@@ -315,9 +315,8 @@ fn build_ui(app: &adw::Application) {
         .icon_name("view-refresh-symbolic")
         .tooltip_text("Actualiser les informations")
         .build();
-    refresh.add_css_class("flat");
-    header.pack_start(&refresh);
-    root.append(&header);
+    refresh.set_child(Some(&overview::icon("gs-refresh", 16)));
+    let navigation = workspace_nav::top(&stack, &refresh, &title);
     root.append(&navigation);
     root.append(&workspace);
     layout.append(&stack);
@@ -346,7 +345,7 @@ fn build_ui(app: &adw::Application) {
         1800.,
         adw::LengthUnit::Px,
     ));
-    large.add_setter(&sidebar, "width-request", Some(&230i32.to_value()));
+    large.add_setter(&sidebar, "width-request", Some(&280i32.to_value()));
     let weak = root.downgrade();
     large.connect_apply(move |_| {
         if let Some(root) = weak.upgrade() {
@@ -360,10 +359,30 @@ fn build_ui(app: &adw::Application) {
         }
     });
     adaptive.add_breakpoint(large);
+    // Narrow windows: tighter global tabs and rail so nothing is clipped.
+    let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        1500.,
+        adw::LengthUnit::Px,
+    ));
+    narrow.add_setter(&sidebar, "width-request", Some(&210i32.to_value()));
+    let weak = root.downgrade();
+    narrow.connect_apply(move |_| {
+        if let Some(root) = weak.upgrade() {
+            root.add_css_class("gs-shell-compact");
+        }
+    });
+    let weak = root.downgrade();
+    narrow.connect_unapply(move |_| {
+        if let Some(root) = weak.upgrade() {
+            root.remove_css_class("gs-shell-compact");
+        }
+    });
+    adaptive.add_breakpoint(narrow);
     window.set_content(Some(&adaptive));
     root.add_css_class("gs-home-shell");
     root.add_css_class("gs-app-shell");
-    header.set_visible(true);
+    window.add_css_class("gs-section-home");
     let refresh_action = gtk::gio::SimpleAction::new("refresh-diagnostic", None);
     let home_refresh = refresh.downgrade();
     refresh_action.connect_activate(move |_, _| {
@@ -374,7 +393,6 @@ fn build_ui(app: &adw::Application) {
         }
     });
     app.add_action(&refresh_action);
-    title.set_visible(true);
     status.set_visible(false);
     let home_status = status.downgrade();
     stack.connect_visible_child_name_notify(move |stack| {
@@ -487,6 +505,10 @@ fn render_snapshot(
     if let Some(page) = &existing {
         stack.remove(page);
     }
+    let games = stack.child_by_name("games");
+    if let Some(page) = &games {
+        stack.remove(page);
+    }
     presentation::render(stack, snapshot, latest);
     let page = existing.unwrap_or_else(|| benchmark::page().upcast());
     stack
@@ -496,9 +518,36 @@ fn render_snapshot(
     stack.add_titled(&settings, Some("settings"), "Paramètres");
     let profiles = profiles.unwrap_or_else(|| profiles_page::page().upcast());
     stack.add_titled(&profiles, Some("profiles"), "Profils");
+    let games = games.unwrap_or_else(|| games_page::page().upcast());
+    stack.add_titled(&games, Some("games"), "Jeux");
     if let Some(selected) = selected {
         if stack.child_by_name(&selected).is_some() {
             stack.set_visible_child_name(&selected);
+        }
+    }
+}
+
+/// Registers bundled fonts (AppImage) before any widget is styled.
+fn load_fonts() {
+    let mut directories = Vec::new();
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        directories.push(std::path::PathBuf::from(appdir).join("usr/share/gameshift/fonts"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(prefix) = exe.parent().and_then(|bin| bin.parent()) {
+            directories.push(prefix.join("share/gameshift/fonts"));
+        }
+    }
+    let Some(map) = gtk::Label::new(None).pango_context().font_map() else { return };
+    for directory in directories {
+        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == "otf" || e == "ttf") {
+                if let Err(error) = gtk::pango::prelude::FontMapExt::add_font_file(&map, &path) {
+                    tracing::warn!("Police {} ignorée : {error}", path.display());
+                }
+            }
         }
     }
 }
@@ -513,6 +562,7 @@ fn settings_page() -> gtk::ScrolledWindow {
     content.append(&live_settings::appearance());
     content.append(&live_settings::preferences());
     content.append(&home_sensors::preferences());
+    content.append(&games_page::preferences());
     content.append(&community::panel());
     let compatibility = adw::PreferencesGroup::new();
     compatibility.set_title("Compatibilité et diagnostic");

@@ -13,6 +13,8 @@ pub struct Measure {
     pub variation: f64,
     pub uncertain: bool,
     pub reference_index: Option<f64>,
+    /// Measure identifier (ABP lookup).
+    pub id: String,
 }
 #[derive(Clone, Debug)]
 pub struct Category {
@@ -32,7 +34,13 @@ pub struct SystemResult {
     pub completed: bool,
     pub points: gameshift_system_bench::system::scoring::Scores,
     pub previous_points: std::collections::BTreeMap<String, (f64, f64)>,
+    /// Display scale (Aurelia Benchmark Points), never stored in sessions.
+    pub abp: gameshift_system_bench::system::scoring::abp::Points,
+    /// (reference, current) ABP per category and "global" for compatible references.
+    pub previous_abp: std::collections::BTreeMap<String, (f64, f64)>,
+    pub reference_date: Option<String>,
     pub hardware: std::collections::BTreeMap<String, String>,
+    pub storage: Option<StorageInfo>,
     pub fps: Vec<f64>,
     pub metadata: String,
     pub status: String,
@@ -42,6 +50,78 @@ pub struct SystemResult {
     pub score_version: &'static str,
     pub categories: Vec<Category>,
     pub warnings: Vec<String>,
+}
+/// Disk behind the storage test and its temperature during the test.
+#[derive(Debug, Clone, Default)]
+pub struct StorageInfo {
+    pub model: Option<String>,
+    /// "NVMe · PCIe 4.0 ×4", "SATA III (6 Gbit/s)", "Disque virtuel (virtio)"…
+    pub interface: String,
+    /// Usable bandwidth of the current link, Go/s.
+    pub ceiling: Option<f64>,
+    pub degraded: Option<String>,
+    /// (seconds, °C)
+    pub temperatures: Vec<(f64, f64)>,
+    pub limit: Option<f64>,
+    pub limit_source: Option<String>,
+    pub stopped: Option<String>,
+}
+fn sata_generation(speed: &str) -> String {
+    let gbps = speed.split_whitespace().next().unwrap_or_default();
+    let name = match gbps {
+        "6.0" => "SATA III",
+        "3.0" => "SATA II",
+        "1.5" => "SATA I",
+        _ => "SATA",
+    };
+    format!("{name} ({} Gbit/s)", gbps.replace('.', ",").trim_end_matches(",0"))
+}
+pub fn storage_info(raw: &serde_json::Value, state: State, notes: &[String]) -> Option<StorageInfo> {
+    let disks = raw["disks"].as_array()?;
+    let disk = disks.iter().find(|d| d["sensor"].is_object()).or_else(|| disks.first())?;
+    let link = &disk["link"];
+    let mut interface = match disk["bus"].as_str() {
+        Some("nvme") => match (link["generation"].as_u64(), link["lanes"].as_u64()) {
+            (Some(g), Some(l)) => format!("NVMe · PCIe {g}.0 ×{l}"),
+            _ => "NVMe · lien PCIe non déterminé".into(),
+        },
+        Some("sata") => link["current"].as_str().map(sata_generation).unwrap_or_else(|| "SATA".into()),
+        Some("usb") => "USB".into(),
+        Some("virtio") => "Disque virtuel (virtio)".into(),
+        _ => "Interface non déterminée".into(),
+    };
+    if disk["rotational"] == true && disk["bus"] != "nvme" && disk["bus"] != "virtio" {
+        interface.push_str(" · disque dur");
+    }
+    if disks.len() > 1 {
+        interface.push_str(&format!(" · {} disques", disks.len()));
+    }
+    let degraded = (disk["degraded"] == true).then(|| {
+        format!(
+            "Lien actuel PCIe {}.0 ×{} alors que le SSD accepte PCIe {}.0 ×{} : slot limité, port M.2 partagé ou mauvais emplacement.",
+            link["generation"], link["lanes"], link["max_generation"], link["max_lanes"]
+        )
+    });
+    let thermal = &raw["thermal"];
+    Some(StorageInfo {
+        model: disk["model"].as_str().map(str::trim).filter(|m| !m.is_empty()).map(str::to_owned),
+        interface,
+        ceiling: disk["ceiling_gbps"].as_f64().filter(|v| v.is_finite() && *v > 0.),
+        degraded,
+        temperatures: thermal["samples"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        limit: thermal["limit_celsius"].as_f64().or(disk["sensor"]["limit_celsius"].as_f64()),
+        limit_source: disk["sensor"]["limit_source"].as_str().map(str::to_owned),
+        stopped: (state == State::Failed && thermal["stopped_celsius"].is_number())
+            .then(|| notes.first().cloned())
+            .flatten(),
+    })
 }
 fn category_name(id: &str) -> &str {
     match id {
@@ -108,6 +188,7 @@ pub fn system(
             .iter()
             .filter(|m| m.category == id)
             .map(|m| Measure {
+                id: m.id.clone(),
                 name: m.label.clone(),
                 value: m.mean(),
                 unit: m.unit.clone(),
@@ -232,8 +313,29 @@ pub fn system(
             if let (Some(old), Some(new)) = (previous.global, points.global) { previous_points.insert("global".into(), (old, new)); }
         }
     }
-    let storage = session.system.as_ref().and_then(|b| b.categories.iter().find(|c|c.id=="storage")).and_then(|c|c.raw["volume"].as_str()).unwrap_or("Non testé");
-    let hardware = [("cpu".into(),session.fingerprint.cpu_model.clone().unwrap_or_else(||"CPU non identifié".into())), ("gpu".into(),gpu.into()), ("ram".into(),ram), ("storage".into(),storage.into())].into_iter().collect();
+    let abp = gameshift_system_bench::system::scoring::abp::calculate(session);
+    let mut previous_abp = std::collections::BTreeMap::new();
+    if let Some(a) = reference.filter(|_| comparison.is_some()) {
+        let previous = gameshift_system_bench::system::scoring::abp::calculate(a);
+        for id in ["cpu", "gpu", "ram", "storage"] {
+            if gameshift_system_bench::system::scoring::compatible(a, session, id, across_hardware) {
+                if let (Some(Some(old)), Some(Some(new))) = (previous.categories.get(id), abp.categories.get(id)) {
+                    previous_abp.insert(id.to_owned(), (*old, *new));
+                }
+            }
+        }
+        if previous_abp.len() == 4 {
+            if let (Some(old), Some(new)) = (previous.global, abp.global) { previous_abp.insert("global".into(), (old, new)); }
+        }
+    }
+    let storage_category = session.system.as_ref().and_then(|b| b.categories.iter().find(|c|c.id=="storage"));
+    let storage_info = storage_category.and_then(|c| storage_info(&c.raw, c.state, &c.notes));
+    let storage = match (&storage_info, storage_category.and_then(|c|c.raw["volume"].as_str())) {
+        (Some(info), _) => info.model.as_ref().map(|m| format!("{m} · {}", info.interface)).unwrap_or_else(|| info.interface.clone()),
+        (None, Some(volume)) => volume.to_owned(),
+        (None, None) => "Non testé".into(),
+    };
+    let hardware = [("cpu".into(),session.fingerprint.cpu_model.clone().unwrap_or_else(||"CPU non identifié".into())), ("gpu".into(),gpu.into()), ("ram".into(),ram), ("storage".into(),storage)].into_iter().collect();
     let fps = session.system.as_ref().and_then(|b|b.categories.iter().find(|c|c.id=="gpu")).and_then(|c|c.raw["passes"].as_array()).and_then(|p|p.first()).and_then(|p|p["frames"].as_array()).map(|frames|frames.iter().filter_map(|f|f["frame_interval_ms"].as_f64()).filter(|v|v.is_finite() && *v>0.).map(|v|1000./v).collect()).unwrap_or_default();
     SystemResult {
         configuration: vec![("Système".into(),session.fingerprint.distribution.clone()),("Noyau".into(),session.fingerprint.kernel.clone().unwrap_or_else(||"Non enregistré".into())),("Pilote".into(),session.system.as_ref().and_then(|b|b.categories.iter().find(|c|c.id=="gpu")).map(|c|[c.raw["identity"]["driver_name"].as_str(),c.raw["identity"]["driver_info"].as_str()].into_iter().flatten().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ")).filter(|s|!s.is_empty()).unwrap_or_else(||"Non enregistré".into()))],
@@ -241,7 +343,8 @@ pub fn system(
         duration_seconds: session.elapsed_seconds,
         protocol: session.protocol.clone(),
         completed: ["cpu","gpu","ram","storage"].iter().all(|id|session.system.as_ref().is_some_and(|b|b.categories.iter().any(|c|c.id==*id && c.state==State::Executed))),
-        points, previous_points, hardware, fps,
+        points, previous_points, abp, previous_abp, hardware, fps, storage: storage_info,
+        reference_date: reference.and_then(|s| gtk::glib::DateTime::from_unix_local(s.completed_unix_seconds as i64).ok()).and_then(|d| d.format("%d %b %Y – %H:%M").ok()).map(|d| d.to_string()),
         metadata,
         status,
         score_version: if session.system.is_some() {

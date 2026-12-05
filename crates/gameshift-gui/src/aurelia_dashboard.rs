@@ -309,6 +309,21 @@ fn icon(id: &str) -> gtk::DrawingArea {
                 }
                 let _ = c.stroke();
             }
+            "cache" => {
+                c.rectangle(6., 6., 20., 20.);
+                let _ = c.stroke();
+                for p in [11., 16., 21.] {
+                    c.move_to(9., p);
+                    c.line_to(23., p);
+                }
+                for p in [11., 16., 21.] {
+                    c.move_to(p, 2.);
+                    c.line_to(p, 6.);
+                    c.move_to(p, 26.);
+                    c.line_to(p, 30.);
+                }
+                let _ = c.stroke();
+            }
             "storage" => {
                 c.rectangle(5., 4., 22., 24.);
                 let _ = c.stroke();
@@ -319,35 +334,43 @@ fn icon(id: &str) -> gtk::DrawingArea {
                 let _ = c.fill();
             }
             _ => {
-                c.set_line_width(1.6);
+                // Laurel wreath, gold gradient (global score).
+                let gold = gtk::cairo::LinearGradient::new(0., 2., 0., 30.);
+                gold.add_color_stop_rgb(0., 1., 0.88, 0.42);
+                gold.add_color_stop_rgb(0.55, 1., 0.72, 0.12);
+                gold.add_color_stop_rgb(1., 0.86, 0.47, 0.03);
+                let _ = c.set_source(&gold);
+                c.set_line_width(1.5);
                 for side in [-1., 1.] {
-                    c.move_to(16., 28.);
-                    c.curve_to(
-                        16. + side * 14.,
-                        24.,
-                        16. + side * 14.,
-                        12.,
-                        16. + side * 7.,
-                        4.,
-                    );
+                    c.move_to(16., 29.);
+                    c.curve_to(16. + side * 13., 26., 16. + side * 14., 12., 16. + side * 8., 3.);
                     let _ = c.stroke();
-                    for (x, y, angle) in [
-                        (6., 23., 0.9),
-                        (4., 18., 0.3),
-                        (5., 13., -0.2),
-                        (7., 8., -0.5),
-                        (11., 5., -0.8),
+                    for (x, y, angle, size) in [
+                        (7.5, 25.5, 1.1, 4.4),
+                        (4.2, 20.5, 0.55, 4.6),
+                        (3.4, 14.8, 0.1, 4.6),
+                        (4.6, 9.4, -0.35, 4.3),
+                        (7.6, 5.2, -0.75, 3.8),
+                        (11.2, 2.8, -1.1, 3.0),
                     ] {
                         let _ = c.save();
                         c.translate(if side < 0. { x } else { 32. - x }, y);
                         c.rotate(angle * side);
-                        c.move_to(0., -3.5);
-                        c.curve_to(3., -1., 3., 1.5, 0., 3.5);
-                        c.curve_to(-2., 1., -2., -1., 0., -3.5);
+                        c.move_to(0., -size);
+                        c.curve_to(size * 0.85, -size * 0.3, size * 0.85, size * 0.4, 0., size);
+                        c.curve_to(-size * 0.7, size * 0.3, -size * 0.7, -size * 0.3, 0., -size);
                         let _ = c.fill();
                         let _ = c.restore();
                     }
                 }
+                c.move_to(16., 9.);
+                for i in 1..=10 {
+                    let a = i as f64 * std::f64::consts::PI / 5. - std::f64::consts::FRAC_PI_2;
+                    let r = if i % 2 == 0 { 4.6 } else { 2. };
+                    c.line_to(16. + r * a.cos(), 13.6 + r * a.sin());
+                }
+                c.close_path();
+                let _ = c.fill();
             }
         }
     });
@@ -454,6 +477,57 @@ fn reference_bar(index: Option<f64>, maximum: f64, uncertain: bool) -> gtk::Draw
     bar
 }
 
+use gameshift_system_bench::system::scoring::abp;
+fn abp_text(value: Option<f64>) -> String {
+    value
+        .filter(|v| v.is_finite() && *v > 0.)
+        .map(|v| grouped(&format!("{v:.0}")))
+        .unwrap_or_else(|| "—".into())
+}
+fn category_rgb(id: &str) -> (f64, f64, f64) {
+    match id {
+        "cpu" => (0.13, 0.55, 1.),
+        "gpu" => (1., 0.24, 0.27),
+        "ram" => (0.66, 0.36, 1.),
+        "storage" => (0.15, 0.88, 0.38),
+        _ => (1., 0.6, 0.1),
+    }
+}
+/// Filled share of a bar; `None` draws an empty track, never a zero score.
+fn fill_bar(fraction: Option<f64>, rgb: (f64, f64, f64), height: i32) -> gtk::DrawingArea {
+    let bar = gtk::DrawingArea::new();
+    bar.add_css_class("gs-aurelia-reference-bar");
+    bar.set_content_height(height);
+    bar.set_width_request(84);
+    bar.set_hexpand(true);
+    bar.set_valign(gtk::Align::Center);
+    bar.set_draw_func(move |_, c, w, h| {
+        let w = w as f64;
+        let h = (h as f64).min(height as f64);
+        c.set_source_rgb(0.22, 0.25, 0.29);
+        rounded(c, 0., 0., w, h);
+        let _ = c.fill();
+        if let Some(fraction) = fraction.filter(|f| f.is_finite() && *f > 0.) {
+            let (r, g, b) = rgb;
+            let gradient = gtk::cairo::LinearGradient::new(0., 0., 0., h);
+            gradient.add_color_stop_rgb(0., (r * 1.15).min(1.), (g * 1.15).min(1.), (b * 1.15).min(1.));
+            gradient.add_color_stop_rgb(1., r * 0.8, g * 0.8, b * 0.8);
+            let _ = c.set_source(&gradient);
+            rounded(c, 0., 0., (w * fraction.clamp(0., 1.)).max(h), h);
+            let _ = c.fill();
+        }
+    });
+    bar
+}
+fn percent_rgb(percent: f64) -> (f64, f64, f64) {
+    if percent >= 85. {
+        (0.13, 0.86, 0.38)
+    } else if percent >= 60. {
+        (0.98, 0.82, 0.16)
+    } else {
+        (1., 0.36, 0.3)
+    }
+}
 fn score_card(id: &str, name: &str, r: Option<&SystemResult>) -> gtk::Box {
     let global = id == "global";
     let card = crate::gloss_card::column(10);
@@ -464,45 +538,36 @@ fn score_card(id: &str, name: &str, r: Option<&SystemResult>) -> gtk::Box {
     } else {
         "gs-aurelia-category"
     });
+    if !global {
+        card.add_css_class(&format!("gs-cat-{id}"));
+    }
     let hardware = r
         .and_then(|r| r.hardware.get(id))
         .map(String::as_str)
         .unwrap_or("Matériel non enregistré");
-    if !global {
-        card.add_css_class(color(id, hardware));
-    }
     let value = r.and_then(|r| {
         if global {
-            r.points.global
+            r.abp.global
         } else {
-            r.points.categories[id]
+            r.abp.categories.get(id).copied().flatten()
         }
     });
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, if global { 18 } else { 16 });
     let symbol = icon(id);
-    symbol.set_content_width(if global { 68 } else { 40 });
-    symbol.set_content_height(if global { 68 } else { 40 });
+    symbol.set_content_width(if global { 76 } else { 46 });
+    symbol.set_content_height(if global { 76 } else { 46 });
     symbol.add_css_class("gs-hardware-accent");
     row.append(&symbol);
-    let content = column(4);
+    let content = column(2);
     content.set_hexpand(true);
+    content.set_valign(gtk::Align::Center);
     let title = label(name, "gs-aurelia-score-heading");
     if global {
         title.set_xalign(0.5);
     }
     content.append(&title);
-    if !global {
-        let text = label(
-            hardware.strip_prefix("AMD ").unwrap_or(hardware),
-            "gs-aurelia-card-hardware",
-        );
-        text.set_wrap(false);
-        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        text.set_tooltip_text(Some(hardware));
-        content.append(&text);
-    }
     let score = label(
-        &points(value),
+        &abp_text(value),
         if global {
             "gs-aurelia-global-number"
         } else {
@@ -511,11 +576,6 @@ fn score_card(id: &str, name: &str, r: Option<&SystemResult>) -> gtk::Box {
     );
     score.set_wrap(false);
     score.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    score.set_tooltip_text(Some(
-        &value
-            .map(|v| format!("{v:.6} points Aurelia"))
-            .unwrap_or_else(|| "Score indisponible".into()),
-    ));
     if global {
         score.set_xalign(0.5);
     }
@@ -524,10 +584,6 @@ fn score_card(id: &str, name: &str, r: Option<&SystemResult>) -> gtk::Box {
         let unit = label("Points Aurelia", "gs-aurelia-unit");
         unit.set_xalign(0.5);
         content.append(&unit);
-    }
-    row.append(&content);
-    card.append(&row);
-    if global {
         if value.is_none() {
             let message = label(
                 if r.is_some() {
@@ -538,23 +594,33 @@ fn score_card(id: &str, name: &str, r: Option<&SystemResult>) -> gtk::Box {
                 "gs-aurelia-muted",
             );
             message.set_xalign(0.5);
-            card.append(&message);
+            content.append(&message);
+        } else if abp::PROVISIONAL {
+            let note = label("Référence stockage provisoire", "gs-aurelia-muted");
+            note.set_xalign(0.5);
+            content.append(&note);
         }
+    }
+    row.append(&content);
+    card.append(&row);
+    if !global {
+        card.append(&fill_bar(
+            value.map(|v| v / (abp::BASE * 1.5)),
+            category_rgb(id),
+            12,
+        ));
+        let state = r
+            .and_then(|r| r.categories.iter().find(|c| c.id == id))
+            .map(|c| c.state.clone())
+            .unwrap_or_else(|| "Non testé".into());
+        card.set_tooltip_text(Some(&format!(
+            "{hardware}\n{}",
+            value
+                .map(|v| format!("{} points · {:.0} % de la machine de référence", abp_text(Some(v)), 100. * v / abp::BASE))
+                .unwrap_or(state)
+        )));
     } else {
-        let index = r
-            .and_then(|r| r.previous_points.get(id))
-            .and_then(|(a, b)| valid_index(*b, *a));
-        card.append(&reference_bar(index, reference_scale(r), false));
-        let caption = if let Some((a, b)) = r.and_then(|r| r.previous_points.get(id)) {
-            format!("{:+.1} % · {:+.2} pts", 100. * (b / a - 1.), b - a)
-        } else if value.is_some() {
-            "Référence compatible requise".into()
-        } else {
-            r.and_then(|r| r.categories.iter().find(|c| c.id == id))
-                .map(|c| c.state.clone())
-                .unwrap_or_else(|| "Non testé".into())
-        };
-        card.set_tooltip_text(Some(&format!("{hardware}\n{caption}")));
+        card.set_tooltip_text(Some(&abp::method()));
     }
     card
 }
@@ -580,21 +646,12 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
     .map(|(id, name)| score_card(id, name, r).upcast())
     .collect();
     root.append(&responsive(cards, Layout::Scores));
-    let scale = label(
-        &if r.is_some_and(|r| !r.previous_points.is_empty()) {
-            format!("Réf. A = 100 · échelle 0–{:.0}", reference_scale(r))
-        } else {
-            "Barres : référence compatible requise".into()
-        },
-        "gs-aurelia-scale",
-    );
-    scale.set_xalign(0.5);
-    root.append(&scale);
     let tests = tests(r);
     let graphs = column(16);
     graphs.set_valign(gtk::Align::Start);
-    graphs.append(&radar(r));
+    graphs.append(&radar_sized(r, 185));
     graphs.append(&fps(r.map(|r| r.fps.as_slice()).unwrap_or(&[])));
+    graphs.append(&storage_panel(r, 110));
     let side = column(16);
     side.set_valign(gtk::Align::Start);
     side.append(&latest(r));
@@ -602,10 +659,34 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
     let tabs = gtk::Stack::new();
     tabs.set_vhomogeneous(false);
     tabs.set_hhomogeneous(false);
-    let switcher = gtk::StackSwitcher::new();
-    switcher.set_stack(Some(&tabs));
+    let switcher = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     switcher.add_css_class("gs-aurelia-view-tabs");
     switcher.set_halign(gtk::Align::Start);
+    let mut group: Option<gtk::ToggleButton> = None;
+    for (page, title, symbol) in [
+        ("summary", "Résumé", "gs-bars"),
+        ("details", "Détails", "gs-list"),
+        ("graphs", "Graphiques", "gs-trend"),
+        ("comparison", "Comparaison", "gs-compare"),
+    ] {
+        let button = gtk::ToggleButton::new();
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+        content.append(&crate::overview::icon(symbol, 20));
+        content.append(&gtk::Label::new(Some(title)));
+        button.set_child(Some(&content));
+        button.set_group(group.as_ref());
+        if group.is_none() {
+            button.set_active(true);
+            group = Some(button.clone());
+        }
+        let weak = tabs.downgrade();
+        button.connect_toggled(move |button| {
+            if let (true, Some(tabs)) = (button.is_active(), weak.upgrade()) {
+                tabs.set_visible_child_name(page);
+            }
+        });
+        switcher.append(&button);
+    }
     let views = column(12);
     views.append(&switcher);
     views.append(&tabs);
@@ -617,7 +698,7 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
     let details = column(12);
     if let Some(r) = r {
         crate::aurelia_results::render_system_details(&details, r);
-        details.append(&label(&r.points.method, "gs-aurelia-caption"));
+        details.append(&label(&abp::method(), "gs-aurelia-caption"));
     } else {
         details.append(&label(
             "Les détails apparaîtront après un benchmark.",
@@ -632,7 +713,13 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
         ],
         Layout::Header,
     );
-    tabs.add_titled(&plots, Some("graphs"), "Graphes");
+    let plots = {
+        let all = column(18);
+        all.append(&plots);
+        all.append(&storage_panel(r, 220));
+        all
+    };
+    tabs.add_titled(&plots, Some("graphs"), "Graphiques");
     let compare = column(16);
     compare.append(&comparison(r));
     let history = gtk::Button::with_label("Choisir les résultats à comparer…");
@@ -653,26 +740,36 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
     ));
     let config = panel("Configuration testée");
     if let Some(r) = r {
-        let hardware = column(5);
-        for (id, name) in [("cpu", "CPU"), ("gpu", "GPU"), ("ram", "RAM")] {
-            hardware.append(&label(
-                &format!("{name} : {}", r.hardware[id]),
-                "gs-aurelia-caption",
-            ));
-        }
-        let software = column(5);
-        for (name, value) in &r.configuration {
-            let text = label(&format!("{name} : {value}"), "gs-aurelia-caption");
-            text.set_wrap(false);
-            text.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            text.set_tooltip_text(Some(value));
-            software.append(&text);
-        }
+        let pairs = |rows: Vec<(String, String)>| {
+            let grid = gtk::Grid::new();
+            grid.set_column_spacing(10);
+            grid.set_row_spacing(6);
+            for (i, (name, value)) in rows.into_iter().enumerate() {
+                grid.attach(&label(&name, "gs-aurelia-caption"), 0, i as i32, 1, 1);
+                grid.attach(&label(":", "gs-aurelia-caption"), 1, i as i32, 1, 1);
+                let text = label(&value, "gs-aurelia-caption");
+                text.set_wrap(false);
+                text.set_hexpand(true);
+                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                text.set_tooltip_text(Some(&value));
+                grid.attach(&text, 2, i as i32, 1, 1);
+            }
+            grid
+        };
+        let hardware = pairs(
+            [("cpu", "CPU"), ("gpu", "GPU"), ("ram", "RAM"), ("storage", "Stockage")]
+                .into_iter()
+                .map(|(id, name)| (name.to_owned(), r.hardware[id].clone()))
+                .collect(),
+        );
+        hardware.add_css_class("gs-aurelia-config-column");
+        let software = pairs(r.configuration.clone());
         config.set_tooltip_text(Some(&r.metadata));
-        config.append(&responsive(
-            vec![hardware.upcast(), software.upcast()],
-            Layout::Header,
-        ));
+        let columns = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+        columns.append(&hardware);
+        columns.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+        columns.append(&software);
+        config.append(&columns);
     } else {
         config.append(&label(
             "Le matériel et les conditions du résultat apparaîtront ici.",
@@ -685,8 +782,8 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
     actions.set_column_spacing(12);
     actions.set_row_spacing(8);
     actions.set_valign(gtk::Align::Center);
-    let saved = gtk::Button::with_label(if r.is_some() {
-        "✓  Enregistré"
+    let saved = icon_button("gs-bookmark", if r.is_some() {
+        "Enregistré"
     } else {
         "Enregistrement auto"
     });
@@ -696,7 +793,7 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
         "Les résultats sont conservés automatiquement, indépendamment de l’export.",
     ));
     actions.insert(&saved, -1);
-    let export = gtk::Button::with_label("Exporter…");
+    let export = icon_button("gs-export", "Exporter…");
     export.set_sensitive(r.is_some());
     export.connect_clicked(|button| {
         if let Some(window) = button.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
@@ -709,139 +806,93 @@ fn compose(root: &gtk::Box, r: Option<&SystemResult>) {
         }
     });
     actions.insert(&export, -1);
-    actions.insert(&history_button("Voir l’historique"), -1);
+    let history = history_button("Voir l’historique");
+    history.set_child(Some(&icon_label("gs-bars", "Voir l’historique")));
+    actions.insert(&history, -1);
     root.append(&responsive(
         vec![config.upcast(), actions.upcast()],
         Layout::Footer,
     ));
 }
+/// Summary rows: (category, label, measure id prefix, unit).
+const TEST_ROWS: [(&str, &str, &str, &str); 9] = [
+    ("cpu", "CPU monocœur", "cpu/single/", "étapes/s"),
+    ("cpu", "CPU multicœur", "cpu/multi_sustained/", "étapes/s"),
+    ("gpu", "GPU rasterisation (1080p)", "gpu/raster", "images/s"),
+    ("ram", "Mémoire (lecture)", "ram/read/", "Go/s logiques"),
+    ("ram", "Mémoire (écriture)", "ram/write/", "Go/s logiques"),
+    ("ram", "Mémoire (copie)", "ram/copy/", "Go/s logiques"),
+    ("cache", "Cache (latence)", "cache/dependent/33554432", "accès/s"),
+    ("storage", "Stockage (lecture)", "storage/read", "Go/s"),
+    ("storage", "Stockage (écriture)", "storage/write", "Go/s"),
+];
 fn tests(r: Option<&SystemResult>) -> gtk::Box {
     let p = panel("Résultats par test");
     p.set_vexpand(false);
-    p.append(&label(
-        &if r.is_some_and(|r| {
+    for (category, name, prefix, unit) in TEST_ROWS {
+        let measure = r.and_then(|r| {
             r.categories
                 .iter()
-                .any(|c| c.measures.iter().any(|m| m.reference_index.is_some()))
-        }) {
-            format!(
-                "Indice vs référence A = 100 · échelle 0–{:.0} · plus haut = mieux",
-                reference_scale(r)
-            )
-        } else {
-            "Mesures brutes · référence requise pour les barres".into()
-        },
-        "gs-aurelia-scale",
-    ));
-    if let Some(r) = r {
-        for category in r
-            .categories
-            .iter()
-            .filter(|c| ["cpu", "gpu", "ram", "storage"].contains(&c.id.as_str()))
-        {
-            if category.measures.is_empty() {
-                p.append(&test_row(
-                    &category.id,
-                    &category.name,
-                    &category.state,
-                    &r.hardware[&category.id],
-                    None,
-                    reference_scale(Some(r)),
-                    false,
-                ));
-            }
-            for measure in &category.measures {
-                let row = test_row(
-                    &category.id,
-                    &summary_test_name(&category.id, &measure.name),
-                    &measure_text(measure.value, &measure.unit),
-                    &r.hardware[&category.id],
-                    measure.reference_index,
-                    reference_scale(Some(r)),
-                    measure.uncertain,
-                );
-                row.set_tooltip_text(Some(&format!(
-                    "{} · CV des mesures brutes {:.2} %{} · unité originale : {}",
-                    if measure.unit == "étapes/s" {
-                        "Temps équivalent par cycle : inverse du débit moyen"
-                    } else {
-                        "Débit moyen des répétitions"
-                    },
-                    measure.variation,
-                    if measure.uncertain {
-                        " · À confirmer"
-                    } else {
-                        ""
-                    },
-                    measure.unit
-                )));
-                p.append(&row);
-            }
+                .find(|c| c.id == category)
+                .and_then(|c| c.measures.iter().find(|m| m.id.starts_with(prefix) && m.unit == unit))
+        });
+        let percent = measure
+            .and_then(|m| r.and_then(|r| r.abp.tests.get(&m.id)))
+            .map(|points| 100. * points / abp::BASE);
+        let threads = measure
+            .filter(|_| category == "cpu" && prefix.contains("multi"))
+            .and_then(|m| m.id.rsplit('/').next())
+            .map(|n| format!("{name} ({n}T)"));
+        let row = test_row(
+            category,
+            threads.as_deref().unwrap_or(name),
+            &measure
+                .map(|m| measure_text(m.value, &m.unit))
+                .unwrap_or_else(|| "—".into()),
+            percent,
+        );
+        if let Some(m) = measure {
+            let ceiling = r
+                .and_then(|r| r.storage.as_ref())
+                .and_then(|s| s.ceiling)
+                .filter(|_| category == "storage")
+                .map(|c| {
+                    format!(
+                        " · {:.0} % du plafond de l’interface ({})",
+                        100. * m.value / c,
+                        measure_text(c, "Go/s")
+                    )
+                })
+                .unwrap_or_default();
+            row.set_tooltip_text(Some(&format!(
+                "{} · CV {:.2} %{} · {} % de la machine de référence{ceiling}",
+                m.name,
+                m.variation,
+                if m.uncertain { " · À confirmer" } else { "" },
+                percent.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into())
+            )));
         }
-    } else {
-        for (id, name) in [
-            ("cpu", "CPU monothread"),
-            ("cpu", "CPU multithread"),
-            ("gpu", "GPU rasterisation"),
-            ("ram", "Mémoire · lecture"),
-            ("ram", "Mémoire · écriture"),
-            ("ram", "Mémoire · copie"),
-            ("storage", "Stockage · lecture"),
-            ("storage", "Stockage · écriture"),
-        ] {
-            p.append(&test_row(
-                id,
-                name,
-                "—",
-                "",
-                None,
-                reference_scale(None),
-                false,
-            ));
-        }
+        p.append(&row);
     }
     p
 }
-fn summary_test_name(id: &str, name: &str) -> String {
-    match id {
-        "cpu" if name.to_lowercase().contains("monothread") => "CPU monothread".into(),
-        "cpu" => "CPU multithread".into(),
-        "gpu" => "GPU rasterisation".into(),
-        "ram" if name.to_lowercase().contains("lecture") => "Mémoire lecture".into(),
-        "ram" if name.to_lowercase().contains("écriture") => "Mémoire écriture".into(),
-        "ram" => "Mémoire copie".into(),
-        "storage" if name.to_lowercase().contains("lecture") => "Stockage lecture".into(),
-        "storage" => "Stockage écriture".into(),
-        _ => name.into(),
-    }
-}
 fn measure_text(value: f64, unit: &str) -> String {
-    if unit == "étapes/s" && value.is_finite() && value > 0. {
-        format!("{} ms/cycle", grouped(&format!("{:.3}", 1000. / value)))
-    } else {
-        format!(
-            "{} {}",
-            grouped(&format!("{value:.2}")),
-            match unit {
-                "images/s" => "FPS",
-                "Go/s logiques" => "Go/s",
-                other => other,
-            }
-        )
+    if !value.is_finite() || value <= 0. {
+        return "—".into();
+    }
+    match unit {
+        "étapes/s" => format!("{} étapes/s", grouped(&format!("{value:.0}"))),
+        "images/s" => format!("{} FPS", grouped(&format!("{value:.0}"))),
+        "accès/s" => format!("{} ns", grouped(&format!("{:.1}", 1e9 / value))),
+        "Go/s" => format!("{} Go/s", grouped(&format!("{value:.2}"))),
+        "Go/s logiques" => format!("{} Go/s", grouped(&format!("{value:.1}"))),
+        other => format!("{} {other}", grouped(&format!("{value:.2}"))),
     }
 }
-fn test_row(
-    id: &str,
-    name: &str,
-    value: &str,
-    hardware: &str,
-    index: Option<f64>,
-    maximum: f64,
-    uncertain: bool,
-) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+fn test_row(id: &str, name: &str, value: &str, percent: Option<f64>) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     row.add_css_class("gs-aurelia-test-row");
-    row.add_css_class(color(id, hardware));
+    row.add_css_class(&format!("gs-cat-{id}"));
     let symbol = icon(id);
     symbol.set_content_width(24);
     symbol.set_content_height(24);
@@ -859,17 +910,35 @@ fn test_row(
     value.set_width_chars(13);
     value.set_xalign(1.);
     row.append(&value);
-    row.append(&reference_bar(index, maximum, uncertain));
+    let bar = fill_bar(
+        percent.map(|v| v / 100.),
+        percent.map(percent_rgb).unwrap_or((0.5, 0.5, 0.5)),
+        12,
+    );
+    bar.set_width_request(150);
+    row.append(&bar);
     let number = label(
-        &index
-            .map(|v| format!("{v:.0}"))
+        &percent
+            .map(|v| format!("{v:.0} %"))
             .unwrap_or_else(|| "—".into()),
         "gs-aurelia-measure-value",
     );
-    number.set_width_chars(4);
+    number.set_width_chars(6);
     number.set_xalign(1.);
     row.append(&number);
     row
+}
+fn icon_label(symbol: &str, title: &str) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    content.set_halign(gtk::Align::Center);
+    content.append(&crate::overview::icon(symbol, 22));
+    content.append(&gtk::Label::new(Some(title)));
+    content
+}
+fn icon_button(symbol: &str, title: &str) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.set_child(Some(&icon_label(symbol, title)));
+    button
 }
 fn history_button(title: &str) -> gtk::Button {
     let button = gtk::Button::with_label(title);
@@ -940,12 +1009,12 @@ fn latest(r: Option<&SystemResult>) -> gtk::Box {
     ));
     let protocol = r
         .map(|r| match r.protocol.as_str() {
-            "aurelia-system-v3-storage" => "système v3 (stockage)",
-            "aurelia-system-v2" => "système v2",
-            other => other,
+            "aurelia-system-v3-storage" => format!("{} · système v3", abp::VERSION),
+            "aurelia-system-v2" => format!("{} · système v2", abp::VERSION),
+            other => other.to_owned(),
         })
-        .unwrap_or("—");
-    let row = info_row("shield", &format!("Protocole : {protocol}"));
+        .unwrap_or_else(|| "—".into());
+    let row = info_row("protocol", &format!("Protocole : {protocol}"));
     row.set_tooltip_text(r.map(|r| r.protocol.as_str()));
     p.append(&row);
     if let Some(r) = r {
@@ -957,7 +1026,7 @@ fn comparison(r: Option<&SystemResult>) -> gtk::Box {
     let p = panel("Comparaison rapide");
     p.set_spacing(6);
     let reference = history_button(
-        &r.and_then(|r| r.reference.as_ref())
+        &r.and_then(|r| r.reference_date.as_ref().or(r.reference.as_ref()))
             .map(|name| format!("vs. {name}  ⌄"))
             .unwrap_or_else(|| "Choisir une référence  ⌄".into()),
     );
@@ -970,7 +1039,7 @@ fn comparison(r: Option<&SystemResult>) -> gtk::Box {
         label.set_max_width_chars(28);
     }
     p.append(&reference);
-    if let Some((a, b)) = r.and_then(|r| r.previous_points.get("global")) {
+    if let Some((a, b)) = r.and_then(|r| r.previous_abp.get("global")) {
         let gain = label(
             &format!(
                 "{}{:+.1} %",
@@ -986,9 +1055,12 @@ fn comparison(r: Option<&SystemResult>) -> gtk::Box {
         );
         gain.add_css_class(if b >= a { "gs-positive" } else { "gs-negative" });
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let trend = crate::overview::icon("gs-trend", 34);
+        trend.add_css_class(if b >= a { "gs-positive" } else { "gs-negative" });
+        row.append(&trend);
         row.append(&gain);
         let delta = label(
-            &format!("{:+.2} pts", b - a).replace('.', ","),
+            &format!("({}{} pts)", if b >= a { "+" } else { "−" }, grouped(&format!("{:.0}", (b - a).abs()))),
             "gs-aurelia-caption",
         );
         delta.set_hexpand(true);
@@ -996,9 +1068,28 @@ fn comparison(r: Option<&SystemResult>) -> gtk::Box {
         delta.set_valign(gtk::Align::End);
         row.append(&delta);
         p.append(&row);
+    } else if let Some(r) = r.filter(|r| r.reference_date.is_some() || r.reference.is_some()) {
+        let partial = !r.previous_abp.is_empty();
+        let title = label(
+            if partial { "Global indisponible" } else { "Référence incompatible" },
+            "gs-aurelia-measure-value",
+        );
+        title.add_css_class("gs-aurelia-warning");
+        p.append(&title);
+        let why = label(
+            if partial {
+                "Certaines catégories ne sont pas comparables ; le score global exige les quatre."
+            } else {
+                "Moteur, protocole ou charges de travail différents : aucune catégorie n’est comparable. Choisissez un résultat obtenu avec la même version d’Aurelia."
+            },
+            "gs-aurelia-muted",
+        );
+        why.set_wrap(true);
+        p.append(&why);
     } else {
         p.append(&label("—", "gs-aurelia-comparison-number"));
     }
+    let has_reference = r.is_some_and(|r| r.reference_date.is_some() || r.reference.is_some());
     for (id, name) in [
         ("cpu", "CPU"),
         ("gpu", "GPU"),
@@ -1010,18 +1101,22 @@ fn comparison(r: Option<&SystemResult>) -> gtk::Box {
         let title = label(name, "gs-aurelia-caption");
         title.set_hexpand(true);
         row.append(&title);
-        let pair = r.and_then(|r| r.previous_points.get(id));
+        let pair = r.and_then(|r| r.previous_abp.get(id));
         let value = label(
             &pair
                 .map(|(a, b)| format!("{:+.1} %", 100. * (b / a - 1.)).replace('.', ","))
-                .unwrap_or_else(|| "—".into()),
+                .unwrap_or_else(|| if has_reference { "Incomparable".into() } else { "—".into() }),
             "gs-aurelia-measure-value",
         );
+        if pair.is_none() && has_reference {
+            value.add_css_class("gs-aurelia-muted");
+        }
         if let Some((a, b)) = pair {
             value.add_css_class(if b >= a { "gs-positive" } else { "gs-negative" });
             row.set_tooltip_text(Some(&format!(
-                "{:+.2} points · référence {a:.2} → {b:.2}",
-                b - a
+                "{} → {} points ABP",
+                abp_text(Some(*a)),
+                abp_text(Some(*b))
             )));
         }
         row.append(&value);
@@ -1045,82 +1140,84 @@ fn radar(r: Option<&SystemResult>) -> gtk::Box {
 }
 fn radar_sized(r: Option<&SystemResult>, height: i32) -> gtk::Box {
     let p = panel("Aperçu des performances");
-    let values = r.and_then(|r| {
-        ["cpu", "gpu", "ram", "storage"]
-            .iter()
-            .map(|id| r.previous_points.get(*id).map(|(a, b)| 100. * b / a))
-            .collect::<Option<Vec<f64>>>()
-    });
-    let Some(values) = values.filter(|v| v.iter().all(|v| v.is_finite() && *v > 0.)) else {
-        unavailable(
-            &p,
-            "Radar disponible avec quatre\ncatégories comparables à une référence",
-            height - 30,
-        );
+    const AXES: [(&str, &str); 5] = [
+        ("cpu", "CPU"),
+        ("gpu", "GPU"),
+        ("ram", "Mémoire"),
+        ("storage", "Stockage"),
+        ("cache", "Cache"),
+    ];
+    let values: Vec<Option<f64>> = AXES
+        .iter()
+        .map(|(id, _)| {
+            r.and_then(|r| r.abp.categories.get(*id).copied().flatten())
+                .map(|v| v / abp::BASE)
+        })
+        .collect();
+    if values.iter().filter(|v| v.is_some()).count() < 3 {
+        unavailable(&p, "Aperçu disponible après un benchmark\n(au moins trois catégories)", height - 30);
         return p;
-    };
-    let maximum = values.iter().copied().fold(100., f64::max) * 1.15;
+    }
+    let maximum = values.iter().flatten().copied().fold(1., f64::max) * 1.1;
     let area = gtk::DrawingArea::new();
     area.set_content_height(height);
     area.set_hexpand(true);
     area.set_draw_func(move |_, c, w, h| {
-        c.set_source_rgb(0.76, 0.8, 0.84);
-        c.set_font_size(10.);
-        c.move_to(2., 11.);
-        let _ = c.show_text(&format!("Réf. A = 100 · échelle 0–{maximum:.0}"));
         let cx = w as f64 / 2.;
-        let cy = h as f64 / 2.;
-        let radius = (w.min(h) as f64 / 2. - 18.).max(1.);
+        let cy = h as f64 / 2. + 6.;
+        let radius = (w.min(h) as f64 / 2. - 26.).max(1.);
         let xy = |i: usize, v: f64| {
-            let a = i as f64 * std::f64::consts::FRAC_PI_2 - std::f64::consts::FRAC_PI_2;
-            (
-                cx + radius * v / maximum * a.cos(),
-                cy + radius * v / maximum * a.sin(),
-            )
+            let a = i as f64 * std::f64::consts::TAU / 5. - std::f64::consts::FRAC_PI_2;
+            (cx + radius * v / maximum * a.cos(), cy + radius * v / maximum * a.sin())
         };
+        c.set_line_width(1.);
         for ring in 1..=4 {
-            for i in 0..4 {
+            for i in 0..5 {
                 let (x, y) = xy(i, maximum * ring as f64 / 4.);
-                if i == 0 {
-                    c.move_to(x, y);
-                } else {
-                    c.line_to(x, y);
-                }
+                if i == 0 { c.move_to(x, y) } else { c.line_to(x, y) }
             }
             c.close_path();
-            c.set_source_rgba(0.7, 0.75, 0.8, 0.22);
+            c.set_source_rgba(0.7, 0.75, 0.8, 0.2);
             let _ = c.stroke();
         }
+        for i in 0..5 {
+            c.move_to(cx, cy);
+            let (x, y) = xy(i, maximum);
+            c.line_to(x, y);
+        }
+        let _ = c.stroke();
         for (i, value) in values.iter().enumerate() {
-            let (x, y) = xy(i, *value);
-            if i == 0 {
-                c.move_to(x, y);
-            } else {
-                c.line_to(x, y);
-            }
+            let (x, y) = xy(i, value.unwrap_or(0.));
+            if i == 0 { c.move_to(x, y) } else { c.line_to(x, y) }
         }
         c.close_path();
-        c.set_source_rgba(0.96, 0.62, 0.04, 0.23);
+        c.set_source_rgba(0.96, 0.58, 0.04, 0.55);
         let _ = c.fill_preserve();
-        c.set_source_rgb(0.96, 0.62, 0.04);
-        c.set_line_width(2.);
+        c.set_source_rgb(1., 0.62, 0.06);
+        c.set_line_width(2.2);
         let _ = c.stroke();
-        c.set_source_rgb(0.85, 0.87, 0.9);
-        c.set_font_size(12.);
-        for (i, name) in ["CPU", "GPU", "Mémoire", "Stockage"].iter().enumerate() {
-            let (x, y) = xy(i, maximum);
-            let ext = c.text_extents(name).ok();
-            let tw = ext.map(|e| e.width()).unwrap_or(0.);
-            c.move_to(
-                (x - tw / 2.).clamp(2., w as f64 - tw - 2.),
-                y.clamp(14., h as f64 - 2.),
-            );
+        for (i, value) in values.iter().enumerate() {
+            if let Some(v) = value {
+                let (x, y) = xy(i, *v);
+                c.arc(x, y, 3.6, 0., std::f64::consts::TAU);
+                let _ = c.fill();
+            }
+        }
+        c.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+        c.set_font_size(13.);
+        c.set_source_rgb(0.92, 0.94, 0.96);
+        for (i, (_, name)) in AXES.iter().enumerate() {
+            let (x, y) = xy(i, maximum * 1.12);
+            let tw = c.text_extents(name).map(|e| e.width()).unwrap_or(0.);
+            let dx = match i { 1 | 2 => 0., 3 | 4 => -tw, _ => -tw / 2. };
+            c.move_to((x + dx).clamp(2., w as f64 - tw - 2.), (y + 4.).clamp(14., h as f64 - 2.));
             let _ = c.show_text(name);
         }
     });
     p.append(&area);
     p.set_tooltip_text(Some(&format!(
-        "Référence A = 100 · échelle commune 0–{maximum:.0}"
+        "Points ABP par catégorie, 10 000 = machine de référence ({})",
+        abp::REFERENCE_MACHINE
     )));
     p
 }
@@ -1151,11 +1248,119 @@ fn fps_summary(samples: &[f64]) -> Option<FpsSummary> {
         upper,
     })
 }
+/// Disk interface, share of its ceiling and temperature during the storage test.
+fn storage_panel(r: Option<&SystemResult>, height: i32) -> gtk::Box {
+    let p = panel("Stockage : interface et température");
+    p.set_spacing(6);
+    let Some(info) = r.and_then(|r| r.storage.clone()) else {
+        unavailable(&p, "Interface et température enregistrées à partir du prochain benchmark", height / 2);
+        return p;
+    };
+    let mut line = info.interface.clone();
+    if let Some(c) = info.ceiling {
+        line.push_str(&format!(" · plafond ≈ {}", measure_text(c, "Go/s")));
+        let rate = |prefix: &str| {
+            r.and_then(|r| r.categories.iter().find(|c| c.id == "storage"))
+                .and_then(|c| c.measures.iter().find(|m| m.id.starts_with(prefix)))
+                .map(|m| m.value)
+        };
+        if let (Some(read), Some(write)) = (rate("storage/read"), rate("storage/write")) {
+            line.push_str(&format!(
+                " · lecture {:.0} %, écriture {:.0} % du plafond",
+                100. * read / c,
+                100. * write / c
+            ));
+        }
+    }
+    let text = label(&line, "gs-aurelia-caption");
+    text.set_wrap(true);
+    p.append(&text);
+    for warning in [&info.degraded, &info.stopped].into_iter().flatten() {
+        let w = label(&format!("⚠ {warning}"), "gs-aurelia-caption");
+        w.add_css_class("gs-aurelia-warning");
+        w.set_wrap(true);
+        p.append(&w);
+    }
+    if info.temperatures.is_empty() {
+        unavailable(&p, "Aucun capteur de température exposé par ce disque", height / 2);
+        return p;
+    }
+    let limit = info.limit;
+    let samples = info.temperatures.clone();
+    let seconds = samples.last().map(|s| s.0).unwrap_or(1.).max(1.);
+    let hottest = samples.iter().map(|s| s.1).fold(f64::MIN, f64::max);
+    let coolest = samples.iter().map(|s| s.1).fold(f64::MAX, f64::min);
+    let upper = ((limit.unwrap_or(hottest).max(hottest) + 5.) / 10.).ceil() * 10.;
+    let lower = ((coolest - 5.) / 10.).floor().max(0.) * 10.;
+    p.append(&label(
+        &format!(
+            "Min {coolest:.0} °C · Max {hottest:.0} °C{}",
+            limit
+                .map(|l| format!(
+                    " · arrêt à {l:.0} °C ({})",
+                    info.limit_source.as_deref().unwrap_or("limite")
+                ))
+                .unwrap_or_default()
+        ),
+        "gs-aurelia-muted",
+    ));
+    let area = gtk::DrawingArea::new();
+    area.set_content_height(height);
+    area.set_hexpand(true);
+    area.set_draw_func(move |_, c, w, h| {
+        let left = 34.;
+        let top = 8.;
+        let width = (w as f64 - left - 10.).max(1.);
+        let height = (h as f64 - top - 18.).max(1.);
+        let y = |t: f64| top + height * (1. - (t - lower) / (upper - lower));
+        c.set_font_size(10.);
+        c.set_line_width(1.);
+        let mut t = lower;
+        while t <= upper + 0.1 {
+            c.set_source_rgba(0.65, 0.7, 0.75, 0.18);
+            c.move_to(left, y(t));
+            c.line_to(left + width, y(t));
+            let _ = c.stroke();
+            c.set_source_rgb(0.75, 0.79, 0.83);
+            c.move_to(2., y(t) + 4.);
+            let _ = c.show_text(&format!("{t:.0}°"));
+            t += 10.;
+        }
+        c.move_to(left, h as f64 - 3.);
+        let _ = c.show_text("0 s");
+        let end = format!("{seconds:.1} s").replace('.', ",");
+        let tw = c.text_extents(&end).map(|e| e.width()).unwrap_or(0.);
+        c.move_to(left + width - tw, h as f64 - 3.);
+        let _ = c.show_text(&end);
+        if let Some(l) = limit {
+            c.set_source_rgba(1., 0.35, 0.3, 0.85);
+            c.set_dash(&[5., 4.], 0.);
+            c.move_to(left, y(l));
+            c.line_to(left + width, y(l));
+            let _ = c.stroke();
+            c.set_dash(&[], 0.);
+        }
+        c.new_path();
+        for (i, (s, t)) in samples.iter().enumerate() {
+            let x = left + s / seconds * width;
+            if i == 0 {
+                c.move_to(x, y(*t));
+            } else {
+                c.line_to(x, y(*t));
+            }
+        }
+        c.set_source_rgb(0.15, 0.88, 0.38);
+        c.set_line_width(2.);
+        let _ = c.stroke();
+    });
+    p.append(&area);
+    p
+}
 fn fps(samples: &[f64]) -> gtk::Box {
     fps_sized(samples, 120)
 }
 fn fps_sized(samples: &[f64], height: i32) -> gtk::Box {
-    let p = panel("Évolution des FPS · GPU");
+    let p = panel("Évolution des FPS (test GPU)");
     p.set_spacing(6);
     p.add_css_class("gs-aurelia-fps");
     let Some(summary) = fps_summary(samples) else {
@@ -1187,7 +1392,7 @@ fn fps_sized(samples: &[f64], height: i32) -> gtk::Box {
         let left = 42.;
         let top = 15.;
         let width = (w as f64 - left - 10.).max(1.);
-        let height = (h as f64 - top - 27.).max(1.);
+        let height = (h as f64 - top - 8.).max(1.);
         c.set_font_size(10.);
         c.set_line_width(1.);
         for i in 0..=4 {
@@ -1201,23 +1406,12 @@ fn fps_sized(samples: &[f64], height: i32) -> gtk::Box {
             c.move_to(2., y + 4.);
             let _ = c.show_text(&format!("{value:.0}"));
         }
-        c.move_to(2., 10.);
-        let _ = c.show_text("FPS");
-        for i in 0..=4 {
-            let fraction = i as f64 / 4.;
-            let x = left + width * fraction;
-            c.move_to(x - 9., top + height + 16.);
-            let _ = c.show_text(
-                &format!(
-                    "{:.*}",
-                    if seconds < 1. { 2 } else { 1 },
-                    seconds * fraction
-                )
-                .replace('.', ","),
-            );
-        }
-        c.move_to(left + width - 46., h as f64 - 1.);
-        let _ = c.show_text("Temps (s)");
+        let average = format!("Moy. : {:.0} FPS", summary.average);
+        c.set_font_size(12.);
+        c.set_source_rgb(0.9, 0.92, 0.95);
+        let tw = c.text_extents(&average).map(|e| e.width()).unwrap_or(0.);
+        c.move_to(left + width - tw, 10.);
+        let _ = c.show_text(&average);
         let chunk = samples.len().div_ceil(width as usize).max(1);
         let path = |c: &gtk::cairo::Context| {
             for (i, part) in samples.chunks(chunk).enumerate() {
@@ -1260,8 +1454,7 @@ fn fps_sized(samples: &[f64], height: i32) -> gtk::Box {
         let _ = c.stroke();
     });
     p.append(&area);
-    p.append(&label(&statistics, "gs-aurelia-scale"));
-    p.set_tooltip_text(Some("Rendu synthétique hors écran. Temps cumulé des intervalles CPU entre images ; aucun horodatage d’affichage physique. Pics min/max conservés."));
+    p.set_tooltip_text(Some(&format!("{statistics}\nRendu synthétique hors écran. Temps cumulé des intervalles CPU entre images ; aucun horodatage d’affichage physique. Pics min/max conservés.")));
     p
 }
 #[cfg(test)]
@@ -1283,9 +1476,14 @@ mod tests {
         assert_eq!(duration(f64::NAN), "—");
     }
     #[test]
-    fn cpu_summary_time_is_reciprocal_of_recorded_rate_without_relabelling_other_units() {
-        assert_eq!(measure_text(250., "étapes/s"), "4,000 ms/cycle");
-        assert_eq!(measure_text(60., "images/s"), "60,00 FPS");
+    fn summary_units_keep_recorded_rates_and_convert_only_latency() {
+        assert_eq!(measure_text(1838.49, "étapes/s"), "1\u{202f}838 étapes/s");
+        assert_eq!(measure_text(60.4, "images/s"), "60 FPS");
+        assert_eq!(measure_text(75.93, "Go/s logiques"), "75,9 Go/s");
+        assert_eq!(measure_text(3.0, "Go/s"), "3,00 Go/s");
+        assert_eq!(measure_text(1.836, "Go/s"), "1,84 Go/s");
+        assert_eq!(measure_text(100_000_000., "accès/s"), "10,0 ns");
+        assert_eq!(measure_text(f64::NAN, "images/s"), "—");
     }
     #[test]
     fn fps_average_uses_total_frame_time_and_scale_never_crops_peaks() {

@@ -412,3 +412,182 @@ preferencesgroup row { min-height: 48px; }
 .gs-aurelia-dashboard .gs-aurelia-global {
     box-shadow: inset 0 -2px 0 alpha(#ffad35,0.45), 0 3px 5px alpha(black,0.30);
 }
+
+/* Shell 2026-11 (maquettes Accueil / Benchmarks) : en-tête unique, onglets, rail contextuel. */
+window.gs-section-home, window { font-family: "Inter", "Cantarell", "DejaVu Sans", sans-serif; }
+.gs-workspace-topbar { min-height: 84px; padding: 0 18px 0 24px; background: linear-gradient(180deg,#18212a 0%,#10171f 55%,#0b1118 100%); border-bottom: 1px solid #27323d; box-shadow: none; }
+.gs-workspace-brand { padding-right: 18px; }
+.gs-brand-name { font-size: 25px; font-weight: 800; letter-spacing: -0.2px; color: #f4f6f8; }
+.gs-brand-caption { font-size: 12px; color: #c9d2db; }
+.gs-workspace-tabs { margin-top: 2px; }
+.gs-workspace-divider { min-height: 40px; margin: 0 4px; background: #2a3541; }
+.gs-workspace-tab { min-width: 118px; min-height: 76px; margin: 2px 6px 0; padding: 6px 18px; border: 1px solid transparent; border-radius: 12px 12px 4px 4px; background: transparent; box-shadow: none; color: #e3e8ee; font-size: 15px; font-weight: 500; }
+.gs-workspace-tab:hover { background: alpha(white,0.04); color: white; }
+.gs-workspace-tab:checked { color: white; font-weight: 700; border-color: #ff9a2c; background: linear-gradient(180deg,#3a1f0b 0%,#7a3b08 45%,#c05e07 85%,#f08416 100%); box-shadow: 0 0 16px alpha(#ff7a00,0.42), inset 0 1px alpha(#ffc27a,0.35); }
+.gs-section-home .gs-workspace-tab:checked { border-color: #20e2d8; background: linear-gradient(180deg,#07272c 0%,#07484d 45%,#0a7c7c 85%,#13b3ad 100%); box-shadow: 0 0 16px alpha(#00d8d0,0.38), inset 0 1px alpha(#8ffff6,0.3); }
+.gs-window-title { margin: 0 8px; }
+.gs-window-controls { margin-left: 8px; }
+.gs-window-button { min-width: 38px; min-height: 38px; padding: 0; border-radius: 8px; border: 1px solid #47525e; background: linear-gradient(180deg,#232c36,#151c24); box-shadow: inset 0 1px alpha(white,0.08); color: #eef2f5; }
+.gs-window-button:hover { background: #2c3742; border-color: #6a7783; }
+.gs-app-shell .gs-sidebar.gs-context-sidebar { min-width: 0; background: #0b1016; border-right: 1px solid #1f2933; }
+.gs-context-ground { background: #0b1016; }
+.gs-context-sidebar button { min-height: 46px; margin: 1px 0 1px 0; padding: 6px 18px; border: none; border-left: 4px solid transparent; border-radius: 0 10px 10px 0; background: transparent; box-shadow: none; color: #e6ebf0; }
+.gs-context-sidebar button label { font-size: 16px; font-weight: 500; }
+.gs-context-sidebar button:hover { background: alpha(white,0.05); }
+.gs-context-sidebar button:checked { color: white; border-left-color: #ff8a1a; background: linear-gradient(90deg,#a6500d 0%,#7a3a0c 45%,alpha(#4a240a,0.35) 100%); box-shadow: inset 0 1px alpha(#ffb36b,0.18); }
+.gs-context-sidebar button:checked label { font-weight: 700; }
+.gs-section-home .gs-context-sidebar button:checked { border-left-color: #1fe0d6; background: linear-gradient(90deg,#0a6d70 0%,#0b4c52 50%,alpha(#062a30,0.4) 100%); box-shadow: inset 0 1px alpha(#7ffff4,0.2); }
+.gs-context-footer { margin-right: 12px; }
+.gs-context-dot { color: #2fe06a; font-size: 12px; margin-top: 2px; }
+.gs-context-version { font-size: 13px; color: #d5dde5; }
+
+/* Benchmarks 2026-11 : cartes par catégorie (bleu, rouge, violet, vert). */
+.gs-aurelia-score-card.gs-cat-cpu { background: linear-gradient(135deg,#16305a 0%,#132239 55%,#0f1724 100%); border: 1px solid #2c5a9c; }
+.gs-aurelia-score-card.gs-cat-gpu { background: linear-gradient(135deg,#4a161c 0%,#2c1418 55%,#18121a 100%); border: 1px solid #9a2f39; }
+.gs-aurelia-score-card.gs-cat-ram { background: linear-gradient(135deg,#311b55 0%,#221637 55%,#151223 100%); border: 1px solid #6a42aa; }
+.gs-aurelia-score-card.gs-cat-storage { background: linear-gradient(135deg,#0f4a2c 0%,#0e2f20 55%,#0b1d16 100%); border: 1px solid #23894e; }
+.gs-cat-cpu .gs-hardware-accent { color: #3d8eff; }
+.gs-cat-gpu .gs-hardware-accent { color: #ff4651; }
+.gs-cat-ram .gs-hardware-accent { color: #ad72ff; }
+.gs-cat-storage .gs-hardware-accent { color: #2fe06c; }
+.gs-cat-cache .gs-hardware-accent { color: #d8dee5; }
+.gs-aurelia-test-row.gs-cat-cpu .gs-hardware-accent { color: #d8dee5; }
+.gs-aurelia-score-card.gs-aurelia-category { min-height: 118px; padding: 18px 20px; }
+.gs-aurelia-category .gs-aurelia-score-heading { font-size: 19px; font-weight: 700; color: #f2f5f8; }
+.gs-aurelia-category-number { font-size: 33px; font-weight: 800; color: #ffffff; }
+.gs-aurelia-global { background: radial-gradient(circle at 12% 30%,#8a4710 0%,#5a2d10 35%,#2c1a12 75%,#1d1512 100%); border: 1px solid #f39a22; }
+.gs-aurelia-global .gs-aurelia-score-heading { font-size: 22px; font-weight: 700; }
+.gs-aurelia-global-number { font-size: 58px; font-weight: 800; color: #fff7ec; }
+.gs-aurelia-global .gs-aurelia-unit { font-size: 16px; color: #f3e6d4; }
+.gs-aurelia-view-tabs button { min-width: 140px; min-height: 40px; padding: 6px 18px; border-radius: 9px; font-size: 16px; font-weight: 600; }
+.gs-aurelia-test-row { padding: 7px 0; border-bottom: 1px solid alpha(#465564,0.35); }
+.gs-aurelia-test-row .gs-aurelia-caption, .gs-aurelia-test-row .gs-aurelia-measure-value { font-size: 15px; }
+.gs-aurelia-comparison-number { font-size: 40px; font-weight: 800; }
+.gs-aurelia-comparison-row .gs-aurelia-caption, .gs-aurelia-comparison-row .gs-aurelia-measure-value { font-size: 15px; }
+.gs-aurelia-config-column { margin-right: 8px; }
+.gs-aurelia-panel-title { font-size: 18px; font-weight: 700; }
+.gs-unified-page.gs-benchmarks .gs-aurelia-header dropdown > button { min-height: 44px; font-size: 16px; }
+.gs-unified-page.gs-benchmarks button.suggested-action { min-height: 48px; font-size: 18px; font-weight: 700; }
+.gs-aurelia-test-row { padding: 3px 0; }
+.gs-aurelia-test-row .gs-aurelia-caption, .gs-aurelia-test-row .gs-aurelia-measure-value { font-size: 14px; }
+.gs-aurelia-score-card.gs-aurelia-category { min-height: 104px; padding: 14px 18px; }
+.gs-aurelia-global-number { font-size: 52px; }
+.gs-aurelia-panel { padding: 12px 15px; }
+.gs-aurelia-view-tabs button { min-height: 36px; }
+
+/* Accueil 2026-11 (maquette « Tableau de bord ») */
+.gs-dash .gs-dash-card { padding: 16px 18px; border-radius: 14px; border: 1px solid #1c4f5a; background: linear-gradient(160deg,#0e2b34 0%,#0a1d26 60%,#08161e 100%); box-shadow: inset 0 1px alpha(white,0.06), 0 3px 6px alpha(black,0.28); color: #eef4f7; }
+.gs-dash .gs-dash-accent { color: #19d6d0; }
+.gs-dash .gs-dash-gpu .gs-dash-accent, .gs-dash .gs-dash-gpu .gs-home-gauge-value { color: #ff8a2a; }
+.gs-dash .gs-dash-hero.gs-dash-cpu { border-color: #1fc4bf; box-shadow: 0 0 14px alpha(#00d8d0,0.18), inset 0 1px alpha(#8ffff6,0.12); }
+.gs-dash .gs-dash-hero.gs-dash-gpu { border-color: #e0741e; background: linear-gradient(160deg,#2a1d16 0%,#16161a 55%,#0c1219 100%); box-shadow: 0 0 14px alpha(#ff7a00,0.18), inset 0 1px alpha(#ffc27a,0.12); }
+.gs-dash .gs-dash-profile { border-color: #9a5216; background: linear-gradient(160deg,#25190f 0%,#151518 55%,#0d131a 100%); }
+.gs-dash .gs-dash-profile .gs-dash-accent { color: #ff8a2a; }
+.gs-dash .gs-dash-card.gs-dash-cpu { border-color: #1a6f72; }
+.gs-dash .gs-dash-card.gs-dash-gpu { border-color: #7a4316; }
+.gs-dash .gs-dash-cpu .gs-home-chart { color: #19d6d0; }
+.gs-dash .gs-dash-gpu .gs-home-chart { color: #ff8a2a; }
+.gs-dash .gs-dash-title { font-size: 17px; font-weight: 700; color: #f4f7f9; }
+.gs-dash .gs-dash-hero-title { font-size: 20px; font-weight: 700; color: white; }
+.gs-dash .gs-dash-hero-subtitle { font-size: 13px; color: #c3d0d8; }
+.gs-dash .gs-dash-badge-top { font-size: 19px; font-weight: 800; letter-spacing: 1px; color: #f3f5f7; }
+.gs-dash .gs-dash-badge-bottom { font-size: 12px; font-weight: 800; letter-spacing: 2px; color: #ff6a2b; }
+.gs-dash .gs-dash-gpu .gs-dash-badge-bottom { color: #ed1c2e; }
+.gs-dash .gs-dash-stat-value { font-size: 21px; font-weight: 700; color: white; }
+.gs-dash .gs-dash-stat-detail { font-size: 13px; color: #b9c6cf; }
+.gs-dash .gs-home-gauge-value { font-size: 28px; font-weight: 800; }
+.gs-dash .gs-dash-row-heading { font-size: 15px; font-weight: 700; color: #f2f6f8; }
+.gs-dash .gs-dash-row-title { font-size: 14px; font-weight: 600; color: #e9eef2; }
+.gs-dash .gs-dash-row-value { font-size: 14px; font-weight: 600; color: white; }
+.gs-dash .gs-dash-muted { font-size: 13px; color: #b7c4cd; }
+.gs-dash .gs-dash-warning { color: #ffc35a; }
+.gs-dash .gs-dash-profile-status { font-size: 14px; color: #3fe27c; }
+.gs-dash .gs-dash-chart-value { font-size: 22px; font-weight: 800; color: #19d6d0; }
+.gs-dash .gs-dash-gpu .gs-dash-chart-value { color: #ff8a2a; }
+.gs-dash .gs-dash-legend-cpu { font-size: 14px; font-weight: 700; color: #19d6d0; margin-left: 10px; }
+.gs-dash .gs-dash-legend-gpu { font-size: 14px; font-weight: 700; color: #ff8a2a; margin-left: 12px; }
+.gs-dash .gs-dash-big { font-size: 30px; font-weight: 800; color: white; }
+.gs-dash .gs-dash-gold { color: #ffb23a; }
+.gs-dash .gs-dash-variation { font-size: 18px; font-weight: 800; }
+.gs-dash .gs-dash-tile { min-height: 62px; min-width: 0; padding: 8px 2px; border-radius: 10px; border: 1px solid #2c3d48; background: linear-gradient(180deg,#1a2630,#121b23); color: #e6ecf0; font-size: 13px; font-weight: 600; }
+.gs-dash .gs-dash-tile:checked { color: white; border-color: #20e2d8; background: linear-gradient(180deg,#0b5a5e,#063a40); box-shadow: 0 0 10px alpha(#00d8d0,0.35); }
+.gs-dash .gs-dash-square { min-width: 42px; min-height: 42px; padding: 0; border-radius: 9px; border: 1px solid #3a4854; background: #18222b; color: #eef2f5; }
+.gs-dash dropdown > button { min-height: 40px; border-radius: 9px; border: 1px solid #34434e; background: #18242d; color: white; font-size: 15px; font-weight: 600; }
+.gs-dash .gs-dash-link { padding: 2px 6px; border: none; background: transparent; box-shadow: none; color: #19d6d0; font-size: 14px; font-weight: 700; }
+.gs-dash .gs-dash-primary { min-height: 46px; border-radius: 9px; border: 1px solid #39f1ea; background: linear-gradient(180deg,#22e4dc,#0fb2ad); color: #032a2c; font-size: 16px; font-weight: 800; box-shadow: 0 0 12px alpha(#00d8d0,0.35); }
+.gs-dash .gs-dash-secondary { min-height: 40px; border-radius: 9px; border: 1px solid #33424d; background: linear-gradient(180deg,#1d2a33,#141e26); color: #eef3f6; font-size: 15px; font-weight: 700; }
+.gs-dash .gs-dash-apply { min-height: 36px; padding: 0 22px; border-radius: 9px; border: 1px solid #ff9a2c; background: linear-gradient(180deg,#f39321,#c25e08); color: white; font-weight: 800; }
+.gs-dash .gs-dash-apply:disabled { opacity: 0.45; }
+.gs-dash .gs-dash-art { border-radius: 10px; }
+.gs-dash scale trough { min-height: 6px; border-radius: 3px; background: #26343e; }
+.gs-dash scale highlight { border-radius: 3px; background: linear-gradient(90deg,#0fb2ad,#22e4dc); }
+.gs-dash scale slider { min-width: 18px; min-height: 18px; border-radius: 50%; background: #2be6dc; border: 2px solid #0b3236; box-shadow: 0 0 8px alpha(#00d8d0,0.6); }
+.gs-dash .gs-dash-strip { padding: 16px 8px; }
+.gs-dash .gs-dash-meter { padding: 0 20px; }
+.gs-dash .gs-dash-meter-value { font-size: 15px; color: #eef3f6; }
+.gs-dash .gs-dash-divider { background: #24414a; margin: 4px 0; }
+.gs-dash progressbar trough { min-height: 8px; border-radius: 4px; background: #24323c; }
+.gs-dash progressbar progress { min-height: 8px; border-radius: 4px; background: linear-gradient(90deg,#0fb2ad,#22e4dc); }
+.gs-dash .gs-dash-vram-bar progress { background: linear-gradient(90deg,#ff7a00,#ffa040); }
+.gs-dash .gs-dash-process { font-size: 13px; color: #e6ecf0; }
+.gs-dash .gs-dash-sources { color: #9fb0bb; font-size: 13px; }
+.gs-dash .gs-dash-profile-status.gs-dash-warning { color: #ffc35a; }
+
+/* Performances : mêmes cartes que l'Accueil. */
+.gs-section-home .gs-unified-page .gs-card, .gs-section-home .gs-gpu-hero, .gs-section-home .gs-gpu-surface { border-radius: 14px; border: 1px solid #1c4f5a; background: linear-gradient(160deg,#0e2b34 0%,#0a1d26 60%,#08161e 100%); box-shadow: inset 0 1px alpha(white,0.06), 0 3px 6px alpha(black,0.28); }
+.gs-section-home .gs-unified-page list.boxed-list { border-radius: 12px; border: 1px solid #1c4f5a; background: #0b1f28; }
+.gs-section-home .gs-unified-page list.boxed-list > row { border-bottom: 1px solid alpha(#2a5560,0.45); }
+.gs-section-home .gs-unified-page button.suggested-action { border-radius: 9px; border: 1px solid #39f1ea; background: linear-gradient(180deg,#22e4dc,#0fb2ad); color: #032a2c; font-weight: 800; }
+
+/* Fenêtre étroite (< 1500 px) */
+.gs-shell-compact .gs-workspace-tab { min-width: 72px; margin: 2px 1px 0; padding: 6px 8px; font-size: 13px; }
+.gs-shell-compact .gs-workspace-divider { margin: 0 1px; }
+.gs-shell-compact .gs-workspace-brand { padding-right: 4px; }
+.gs-shell-compact .gs-brand-name { font-size: 21px; }
+.gs-shell-compact .gs-brand-caption { font-size: 10px; }
+.gs-shell-compact .gs-workspace-topbar { padding: 0 10px 0 14px; }
+.gs-shell-compact .gs-window-controls { margin-left: 2px; }
+.gs-shell-compact .gs-window-button { min-width: 34px; min-height: 34px; }
+.gs-dash .gs-dash-tile { font-size: 12px; padding: 8px 0; }
+.gs-dash .gs-dash-chart-value { margin-left: 8px; }
+.gs-aurelia-warning { color: #ffc35a; }
+/* Accueil : moteurs GPU sous les graphiques de charge */
+.gs-dash-engines .gs-dash-engine { padding: 10px 12px 8px; border-radius: 10px; background: alpha(#0b1d27, 0.75); border: 1px solid alpha(#2b5566, 0.55); border-top: 2px solid alpha(currentColor, 0.0); }
+/* One accent per engine: dot, curve and top edge share it. */
+.gs-dash-engines .gs-engine-gfx { color: #18d7c9; }
+.gs-dash-engines .gs-engine-compute { color: #b798ee; }
+.gs-dash-engines .gs-engine-encode { color: #f0a646; }
+.gs-dash-engines .gs-engine-vcn { color: #5aa8ff; }
+.gs-dash-engines .gs-engine-gfx { border-top-color: alpha(#18d7c9, 0.55); }
+.gs-dash-engines .gs-engine-compute { border-top-color: alpha(#b798ee, 0.55); }
+.gs-dash-engines .gs-engine-encode { border-top-color: alpha(#f0a646, 0.55); }
+.gs-dash-engines .gs-engine-vcn { border-top-color: alpha(#5aa8ff, 0.55); }
+.gs-dash-engines .gs-live-chart { color: inherit; font-size: 10px; }
+.gs-dash-engines .gs-engine-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background: currentColor; }
+.gs-dash .gs-dash-engines .gs-engine-title { font-size: 13px; font-weight: 600; color: #b7c4cd; }
+.gs-dash .gs-dash-engines .gs-engine-value { font-size: 22px; font-weight: 700; color: #f4f7f9; font-feature-settings: "tnum"; }
+.gs-dash .gs-dash-engines .gs-engine-unit { font-size: 12px; font-weight: 600; color: #8fa2ae; }
+.gs-dash .gs-dash-engines .gs-engine-value.gs-engine-missing { font-size: 13px; font-weight: 600; color: #8fa2ae; }
+.gs-dash .gs-dash-engines .gs-engine-idle .gs-engine-value { color: #8fa2ae; }
+.gs-dash .gs-dash-engines .gs-engine-idle .gs-live-chart { opacity: 0.6; }
+.gs-dash-engines .gs-dash-heading .gs-dash-muted { font-size: 12px; }
+.gs-dash-engines flowboxchild { padding: 0; }
+/* Jeux : layer Vulkan, carte « Dernier jeu », bibliothèque */
+.gs-dash .gs-dash-score-line { font-size: 13px; font-weight: 600; color: #ffd08a; margin-top: 2px; }
+.gs-dash .gs-game-cover { border-radius: 8px; background: #0b2029; border: 1px solid #1c4f5a; }
+.gs-dash .gs-game-cover-empty { color: #3f7c86; }
+.gs-dash .gs-game-name { font-size: 16px; font-weight: 700; color: #f4f7f9; }
+.gs-dash .gs-game-chart { color: #19d6d0; }
+.gs-dash .gs-game-hero-name { font-size: 26px; font-weight: 800; color: white; }
+.gs-dash .gs-game-stat { padding: 10px 12px; border-radius: 10px; background: alpha(#19d6d0,0.06); border: 1px solid alpha(#19d6d0,0.16); }
+.gs-dash .gs-game-stat-value { font-size: 22px; font-weight: 800; color: white; }
+.gs-dash .gs-game-stat-main .gs-game-stat-value { color: #19d6d0; }
+.gs-dash .gs-game-stat-caption { font-size: 12px; color: #b7c4cd; }
+.gs-dash .gs-game-list { background: transparent; }
+.gs-dash .gs-game-list > row { border-radius: 10px; padding: 6px 8px; }
+.gs-dash .gs-game-list > row:selected { background: alpha(#19d6d0,0.12); }
+.gs-dash .gs-game-row-value { font-size: 17px; font-weight: 700; color: #f4f7f9; }
+.gs-dash .gs-game-cell { font-size: 13px; color: #dfe7ec; }
+.gs-dash .gs-game-banner { border-color: #7a4316; }
+.gs-dash .gs-game-stat-value, .gs-dash .gs-game-cell, .gs-dash .gs-game-row-value, .gs-dash .gs-game-tnum { font-feature-settings: "tnum"; }
+.gs-dash .gs-game-live, .gs-dash .gs-dash-muted.gs-game-live { color: #ff5a5f; font-weight: 700; }

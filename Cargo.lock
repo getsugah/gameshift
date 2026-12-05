@@ -111,7 +111,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aurelia-host-bench"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "libc",
  "serde",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-bench"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "ash",
  "ash-window",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-control"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-core",
  "libc",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-core"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -564,7 +564,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-cpu"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-core",
  "libc",
@@ -575,16 +575,25 @@ dependencies = [
 
 [[package]]
 name = "gameshift-distro"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
+
+[[package]]
+name = "gameshift-games"
+version = "0.5.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "gameshift-gui"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-bench",
  "gameshift-control",
  "gameshift-core",
  "gameshift-cpu",
+ "gameshift-games",
  "gameshift-hardware",
  "gameshift-profiles",
  "gameshift-system-bench",
@@ -592,6 +601,7 @@ dependencies = [
  "gtk4",
  "libadwaita",
  "libc",
+ "pango",
  "serde_json",
  "tracing",
  "tracing-subscriber",
@@ -599,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-hardware"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-core",
  "gameshift-distro",
@@ -607,8 +617,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gameshift-layer"
+version = "0.5.0-alpha.3"
+dependencies = [
+ "ash",
+ "gameshift-games",
+ "libc",
+]
+
+[[package]]
 name = "gameshift-profiles"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-control",
  "gio",
@@ -619,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-system-bench"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-bench",
  "gameshift-control",
@@ -635,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-telemetry"
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 dependencies = [
  "gameshift-control",
  "gameshift-core",

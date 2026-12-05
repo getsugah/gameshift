@@ -35,7 +35,7 @@ fn dashboard(widget: &impl IsA<gtk::Widget>) -> Option<gtk::Stack> {
 }
 fn audit_aurelia(widget:&gtk::Widget,window:&gtk::Window,counts:&mut (usize,usize),errors:&mut Vec<String>) {
     if widget.is_mapped() {
-        if widget.is::<gtk::StackSwitcher>() {counts.1+=1;}
+        if widget.is::<gtk::StackSwitcher>() || widget.has_css_class("gs-aurelia-view-tabs") {counts.1+=1;}
         if widget.has_css_class("gs-aurelia-score-card") {counts.0+=1;}
         if widget.has_css_class("gs-aurelia-score-card") || widget.has_css_class("gs-aurelia-panel") {
             if let Some(bounds)=widget.compute_bounds(window) {
@@ -128,6 +128,8 @@ pub fn run(directory: std::path::PathBuf) -> glib::ExitCode {
         let tabs = aurelia || std::env::args().any(|arg| arg == "--capture-tabs");
         let size = if std::env::args().any(|arg| arg == "--capture-1440p") {
             (2560, 1440)
+        } else if std::env::args().any(|arg| arg == "--capture-1080p") {
+            (1920, 1080)
         } else {
             (1182, 752)
         };

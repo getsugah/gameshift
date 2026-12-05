@@ -44,17 +44,12 @@ pub fn icon(name: &str, size: i32) -> gtk::DrawingArea {
         cr.set_line_width(1.7);
         cr.set_line_cap(gtk::cairo::LineCap::Round);
         cr.set_line_join(gtk::cairo::LineJoin::Round);
+        if crate::icons::draw(&name, cr) {
+            let _ = cr.stroke();
+            return;
+        }
         match name.as_str() {
-            "gameshift" => {
-                cr.move_to(20., 4.);
-                cr.line_to(8., 4.);
-                cr.line_to(2., 12.);
-                cr.line_to(8., 20.);
-                cr.line_to(18., 20.);
-                cr.line_to(22., 11.);
-                cr.line_to(12., 11.);
-                cr.set_line_width(4.);
-            }
+            "gameshift" => crate::icons::logo(cr),
             "fan-symbolic" => {
                 cr.arc(12., 12., 2., 0., std::f64::consts::TAU);
                 let _ = cr.stroke();
@@ -771,7 +766,6 @@ fn temperature(values: &[Measurement], names: &[&str]) -> Option<f64> {
         })
         .and_then(|m| m.value)
 }
-#[cfg(test)]
 fn memory(text: &str) -> Option<(f64, f64)> {
     let field = |name: &str| {
         text.lines().find_map(|line| {
@@ -808,6 +802,32 @@ fn engine_value_label(
         None => "Non disponible".into(),
     }
 }
+/// Percentage shown on an engine tile. VCN is a hardware percent; DRM client time
+/// (ms/s) is shown as an estimate: 1 000 ms/s = 100 %, capped at 100 % because
+/// overlapping clients can add up beyond one second. Raw ms/s stays in the tooltip.
+fn engine_display_percent(
+    value: Option<f64>,
+    percent: bool,
+    state: gameshift_telemetry::engines::State,
+) -> Option<f64> {
+    use gameshift_telemetry::engines::State;
+    let value = value.filter(|v| state == State::Available && v.is_finite() && *v >= 0.)?;
+    if percent {
+        (value <= 100.).then_some(value)
+    } else {
+        Some((value / 10.).min(100.))
+    }
+}
+fn engine_percent_text(value: f64) -> String {
+    format!("{value:.1}").replace('.', ",")
+}
+/// Engine tile widgets: tile, big value, unit, chart.
+struct EngineTile {
+    tile: gtk::Box,
+    value: gtk::Label,
+    unit: gtk::Label,
+    chart: crate::live_chart::PercentChart,
+}
 #[derive(Clone)]
 struct EnginePanel {
     panel: gtk::Box,
@@ -816,26 +836,30 @@ struct EnginePanel {
     devices: Rc<RefCell<Vec<String>>>,
     status: gtk::Label,
     last_samples: Rc<RefCell<Vec<Option<Instant>>>>,
-    tiles: Vec<(gtk::Box, gtk::Label, crate::live_chart::PercentChart)>,
+    tiles: Rc<Vec<EngineTile>>,
 }
 impl EnginePanel {
     fn new() -> Self {
-        let panel = card("Activité des moteurs GPU", "video-display-symbolic");
+        let (panel, heading) =
+            crate::home_cards::card("Moteurs GPU", "gs-gpu", "gs-dash-engines");
+        panel.set_tooltip_text(Some(
+            "VCN : % matériel du bloc vidéo. 3D / GFX, Compute et Encodage : temps cumulé des applications (ms par seconde), sans conversion fiable en %.",
+        ));
         let selector = gtk::DropDown::from_strings(&[]);
         selector.set_tooltip_text(Some(
             "GPU suivi par les graphiques et les capteurs de l’accueil",
         ));
         selector.set_visible(false);
-        panel.append(&selector);
+        heading.append(&selector);
         let status = text(
             "Non disponible · aucun compteur GPU accessible",
-            "gs-home-caption",
+            "gs-dash-muted",
         );
-        panel.append(&status);
-        panel.append(&text(
-            "VCN : % matériel vidéo. GFX / Compute / Encode : ms/s observées, conversion fiable en % indisponible.",
-            "gs-home-caption",
-        ));
+        status.set_hexpand(true);
+        status.set_xalign(1.);
+        status.set_wrap(false);
+        status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        heading.append(&status);
         let grid = gtk::FlowBox::new();
         grid.set_selection_mode(gtk::SelectionMode::None);
         grid.set_min_children_per_line(1);
@@ -844,32 +868,47 @@ impl EnginePanel {
         grid.set_row_spacing(8);
         grid.set_column_spacing(8);
         let mut tiles = Vec::new();
-        for (index, title) in ["3D / GFX", "Compute", "Encodage vidéo", "Vidéo / VCN"]
-            .iter()
-            .enumerate()
+        for (title, accent) in [
+            ("3D / GFX", "gs-engine-gfx"),
+            ("Compute", "gs-engine-compute"),
+            ("Encodage", "gs-engine-encode"),
+            ("Vidéo / VCN", "gs-engine-vcn"),
+        ]
+        .into_iter()
         {
-            let tile = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            tile.add_css_class("gs-home-metric");
-            if index == 1 {
-                tile.add_css_class("gs-engine-compute");
-            }
-            let heading = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            let name = text(title, "gs-home-heading");
-            name.set_hexpand(true);
-            name.add_css_class("gs-engine-title");
-            let value = text("Non disponible", "gs-home-caption");
+            let tile = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            tile.add_css_class("gs-dash-engine");
+            tile.add_css_class(accent);
+            let heading = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            dot.add_css_class("gs-engine-dot");
+            dot.set_valign(gtk::Align::Center);
+            let name = text(title, "gs-engine-title");
+            name.set_wrap(false);
+            name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            heading.append(&dot);
             heading.append(&name);
-            heading.append(&value);
             tile.append(&heading);
-            let chart = if index == 3 {
-                crate::live_chart::PercentChart::home(title)
-            } else {
-                crate::live_chart::PercentChart::rate(title)
-            };
-            chart.widget.set_content_height(125);
+            let reading = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+            let value = text("—", "gs-engine-value");
+            value.set_valign(gtk::Align::Baseline);
+            let unit = text("", "gs-engine-unit");
+            unit.set_valign(gtk::Align::Baseline);
+            for label in [&value, &unit] {
+                label.set_hexpand(false);
+                label.set_wrap(false);
+            }
+            value.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            reading.append(&value);
+            reading.append(&unit);
+            tile.append(&reading);
+            let chart = crate::live_chart::PercentChart::home(title);
+            chart.set_compact();
+            chart.widget.set_content_height(64);
+            chart.widget.set_margin_top(4);
             tile.append(&chart.widget);
             grid.insert(&tile, -1);
-            tiles.push((tile, value, chart));
+            tiles.push(EngineTile { tile, value, unit, chart });
         }
         panel.append(&grid);
         let result = Self {
@@ -879,7 +918,7 @@ impl EnginePanel {
             devices: Rc::new(RefCell::new(Vec::new())),
             status,
             last_samples: Rc::new(RefCell::new(vec![None; 4])),
-            tiles,
+            tiles: Rc::new(tiles),
         };
         result.update(&[], &[]);
         result
@@ -892,21 +931,22 @@ impl EnginePanel {
     }
     fn clear(&self) {
         self.last_samples.borrow_mut().fill(None);
-        for (_, _, chart) in &self.tiles {
-            chart.clear();
+        for tile in self.tiles.iter() {
+            tile.chart.clear();
         }
     }
     fn suspend(&self) {
-        for (_, _, chart) in &self.tiles {
-            chart.push(None);
+        for tile in self.tiles.iter() {
+            tile.chart.push(None);
         }
     }
     fn adapt(&self, height: i32) {
         let (columns, chart_height) = engine_layout(self.panel.width(), height);
+        let chart_height = chart_height.min(72);
         let columns = columns.min(
             self.tiles
                 .iter()
-                .filter(|(tile, _, _)| tile.is_visible())
+                .filter(|t| t.tile.is_visible())
                 .count()
                 .max(1) as u32,
         );
@@ -916,9 +956,9 @@ impl EnginePanel {
         if self.grid.max_children_per_line() != columns {
             self.grid.set_max_children_per_line(columns);
         }
-        for (_, _, chart) in &self.tiles {
-            if chart.widget.content_height() != chart_height {
-                chart.widget.set_content_height(chart_height);
+        for tile in self.tiles.iter() {
+            if tile.chart.widget.content_height() != chart_height {
+                tile.chart.widget.set_content_height(chart_height);
             }
         }
     }
@@ -938,7 +978,7 @@ impl EnginePanel {
         self.selector.set_visible(devices.len() > 1);
         let mut missing = Vec::new();
         let mut count = 0;
-        for (index, (tile, label, chart)) in self.tiles.iter().enumerate() {
+        for (index, EngineTile { tile, value, unit, chart }) in self.tiles.iter().enumerate() {
             let reading = readings.get(index);
             let detected = reading.is_some_and(|r| r.detected);
             // Hide the FlowBoxChild too: no empty grid cells on partial hardware.
@@ -948,17 +988,42 @@ impl EnginePanel {
             tile.set_visible(detected);
             if let Some(reading) = reading {
                 if reading.sampled_at != self.last_samples.borrow()[index] {
-                    chart.push(reading.value);
+                    chart.push(engine_display_percent(reading.value, reading.percent, reading.state));
                     self.last_samples.borrow_mut()[index] = reading.sampled_at;
                 }
             }
             if let Some(reading) = reading {
-                label.set_text(&engine_value_label(
-                    reading.value,
-                    reading.percent,
-                    reading.state,
-                ));
-                let tooltip = format!("{}\n{}", reading.source, reading.detail);
+                let raw = engine_value_label(reading.value, reading.percent, reading.state);
+                let shown = engine_display_percent(reading.value, reading.percent, reading.state);
+                let full = match shown {
+                    Some(p) if !reading.percent => format!("≈ {} % (relevé brut : {raw})", engine_percent_text(p)),
+                    _ => raw.clone(),
+                };
+                match shown {
+                    Some(p) => {
+                        value.set_text(&engine_percent_text(p));
+                        unit.set_text("%");
+                        value.remove_css_class("gs-engine-missing");
+                    }
+                    None => {
+                        value.set_text(&raw);
+                        unit.set_text("");
+                        value.add_css_class("gs-engine-missing");
+                    }
+                }
+                // Idle engines recede; active ones keep full contrast.
+                if shown.is_some_and(|v| v < 0.05) {
+                    tile.add_css_class("gs-engine-idle");
+                } else {
+                    tile.remove_css_class("gs-engine-idle");
+                }
+                value.update_property(&[gtk::accessible::Property::Label(&format!("{} : {full}", reading.title))]);
+                let unit_help = if reading.percent {
+                    "% d’occupation matérielle du bloc vidéo"
+                } else {
+                    "% estimé : temps d’exécution des applications sur ce moteur (1 000 ms par seconde = 100 %), plafonné à 100 % car plusieurs applications peuvent se chevaucher"
+                };
+                let tooltip = format!("{full}\n{unit_help}\n\n{}\n{}", reading.source, reading.detail);
                 tile.set_tooltip_text(Some(&tooltip));
                 chart.widget.set_tooltip_text(Some(&tooltip));
                 chart.set_gap_label(
@@ -983,11 +1048,11 @@ impl EnginePanel {
                 .join("\n\n"),
         ));
         self.grid.set_visible(count > 0);
-        self.status.set_visible(count == 0 || !missing.is_empty());
+        self.status.set_visible(true);
         self.status.set_text(&if count == 0 {
             "Non disponible · aucun compteur moteur accessible pour ce GPU".into()
         } else if missing.is_empty() {
-            "Historique 60 s · sources et couverture dans les infobulles".into()
+            "Occupation sur 60 s · 3D, Compute, Encodage : estimation".into()
         } else {
             format!(
                 "Non disponible : {} · sources dans les infobulles",
@@ -1398,126 +1463,137 @@ struct HardwareCard {
     panel: gtk::Box,
     gauge: Gauge,
     chart: crate::live_chart::PercentChart,
-    values: Vec<Value>,
-    identity: gtk::Label,
+    chart_card: gtk::Box,
+    chart_value: gtk::Label,
+    stats: Vec<crate::home_cards::Stat>,
+    subtitle: gtk::Label,
+    vram: Option<(gtk::Label, gtk::ProgressBar, gtk::Label)>,
 }
-fn hardware(
-    stack: &gtk::Stack,
-    title: &str,
-    identity: &str,
-    gpu: bool,
-    icon: &str,
-) -> HardwareCard {
-    let panel = card(title, icon);
-    panel.set_spacing(6);
-    panel.add_css_class("gs-home-hardware");
-    if gpu {
-        panel.add_css_class("gs-home-gpu");
+fn badge(model: &str, gpu: bool) -> (&'static str, &'static str) {
+    let lower = model.to_lowercase();
+    if lower.contains("radeon") || (gpu && lower.contains("amd")) {
+        ("AMD", "RADEON")
+    } else if lower.contains("ryzen") {
+        ("AMD", "RYZEN")
+    } else if lower.contains("amd") {
+        ("AMD", if gpu { "GPU" } else { "CPU" })
+    } else if lower.contains("intel") {
+        ("Intel", if gpu { "Arc" } else { "Core" })
+    } else if lower.contains("nvidia") || lower.contains("geforce") {
+        ("NVIDIA", "GeForce")
+    } else {
+        ("", "")
     }
-    let name = text(identity, "gs-home-caption");
-    name.set_wrap(false);
-    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    name.set_max_width_chars(28);
-    name.set_tooltip_text(Some(identity));
-    let heading = panel
-        .first_child()
-        .and_downcast::<gtk::Box>()
-        .expect("card header");
-    if let Some(title) = heading.last_child() {
-        title.set_hexpand(false);
-    }
-    heading.append(&name);
+}
+fn hardware(stack: &gtk::Stack, model: &str, gpu: bool) -> HardwareCard {
+    let panel = crate::gloss_card::column(14);
+    panel.add_css_class("gs-dash-card");
+    panel.add_css_class("gs-dash-hero");
+    panel.add_css_class(if gpu { "gs-dash-gpu" } else { "gs-dash-cpu" });
+    panel.set_hexpand(true);
+    let (threads, cores, max, x3d) = crate::home_cards::cpu_topology();
+    let subtitle = if gpu {
+        "AMDGPU".to_owned()
+    } else {
+        let mut parts = Vec::new();
+        if let (Some(c), Some(t)) = (cores, threads) {
+            parts.push(format!("{c} cœurs / {t} threads"));
+        } else if let Some(t) = threads {
+            parts.push(format!("{t} threads"));
+        }
+        if x3d || model.contains("X3D") {
+            parts.push("3D V-Cache".into());
+        }
+        parts.join(" · ")
+    };
+    let clean = model
+        .trim_end_matches(" Processor")
+        .replace(" 8-Core", "")
+        .replace(" 16-Core", "")
+        .replace(" 6-Core", "")
+        .replace(" 12-Core", "");
+    let (header, _, caption) = crate::home_cards::hero_header(
+        if gpu { "gs-gpu" } else { "gs-cpu" },
+        &clean,
+        &subtitle,
+        badge(model, gpu),
+    );
+    let open = gtk::GestureClick::new();
+    let weak = stack.downgrade();
+    open.connect_released(move |_, _, _, _| {
+        if let Some(s) = weak.upgrade() {
+            s.set_visible_child_name(if gpu { "Carte graphique" } else { "Processeur" });
+        }
+    });
+    header.add_controller(open);
+    header.set_tooltip_text(Some(if gpu { "Ouvrir les détails GPU" } else { "Ouvrir les détails CPU" }));
+    panel.append(&header);
+    let body = gtk::Box::new(gtk::Orientation::Horizontal, 26);
     let gauge = Gauge::new(if gpu {
         "Utilisation du GPU AMD sélectionné"
     } else {
         "Utilisation globale du CPU"
     });
-    gauge.caption.set_visible(false);
-    let flow = gtk::FlowBox::new();
-    flow.set_valign(gtk::Align::Start);
-    flow.set_selection_mode(gtk::SelectionMode::None);
-    flow.set_min_children_per_line(1);
-    flow.set_max_children_per_line(if gpu { 5 } else { 4 });
-    flow.set_homogeneous(true);
-    flow.set_row_spacing(4);
-    flow.set_column_spacing(6);
-    flow.set_hexpand(true);
-    let utilization = column(5);
-    utilization.set_valign(gtk::Align::Start);
-    let heading = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let image = self::icon(icon, 17);
-    image.add_css_class("gs-home-icon");
-    heading.append(&image);
-    heading.append(&text("Utilisation", "gs-home-caption"));
-    align_ring_heading(&heading);
-    utilization.append(&heading);
-    utilization.append(&gauge.widget);
-    let footer = text("", "gs-home-memory-detail");
-    footer.set_height_request(16);
-    utilization.append(&footer);
-    flow.insert(&utilization, -1);
-    let mut values = Vec::new();
-    for (name, icon) in if gpu {
-        vec![
-            ("Température", "temperature-symbolic"),
-            ("Jonction", "temperature-symbolic"),
-            ("Puissance", "ac-adapter-symbolic"),
-            ("VRAM", "media-flash-symbolic"),
-        ]
-    } else {
-        vec![
-            ("Temp. CPU", "temperature-symbolic"),
-            ("Puissance", "ac-adapter-symbolic"),
-            ("Fréq. observée", "preferences-system-symbolic"),
-        ]
-    } {
-        let mut value = Value::new(name, icon, false);
-        value.circular();
-        if name.contains("emp") || name == "Jonction" {
-            value.widget.add_css_class("gs-home-temperature");
-        }
-        flow.insert(&value.widget, -1);
-        values.push(value);
+    gauge.caption.set_text(if gpu { "GPU" } else { "CPU" });
+    gauge.widget.set_valign(gtk::Align::Center);
+    body.append(&gauge.widget);
+    let list = column(10);
+    list.set_valign(gtk::Align::Center);
+    list.set_hexpand(true);
+    let mut stats = Vec::new();
+    for symbol in ["temperature-symbolic", "ac-adapter-symbolic", "gs-pulse"] {
+        let stat = crate::home_cards::Stat::new(symbol);
+        list.append(&stat.widget);
+        stats.push(stat);
     }
-    panel.append(&flow);
+    if !gpu {
+        if let Some(max) = max {
+            stats[2].detail(&format!("(max {} GHz)", format!("{max:.2}").replace('.', ",")));
+        }
+    }
+    body.append(&list);
+    let vram = gpu.then(|| {
+        let block = column(6);
+        block.add_css_class("gs-dash-vram");
+        block.set_valign(gtk::Align::Center);
+        block.set_width_request(140);
+        block.append(&crate::home_cards::text("VRAM", "gs-dash-row-heading"));
+        let value = crate::home_cards::text("—", "gs-dash-row-value");
+        block.append(&value);
+        let bar = gtk::ProgressBar::new();
+        bar.add_css_class("gs-dash-vram-bar");
+        block.append(&bar);
+        let share = crate::home_cards::text("", "gs-dash-muted");
+        share.set_xalign(1.);
+        block.append(&share);
+        body.append(&block);
+        (value, bar, share)
+    });
+    panel.append(&body);
+    let (chart_card, heading) = crate::home_cards::card(
+        if gpu { "Charge GPU (réel)" } else { "Charge CPU (réel)" },
+        "gs-target",
+        if gpu { "gs-dash-gpu" } else { "gs-dash-cpu" },
+    );
+    let chart_value = crate::home_cards::text("—", "gs-dash-chart-value");
+    heading.append(&chart_value);
     let chart = crate::live_chart::PercentChart::home(if gpu {
         "Charge GPU · 60 secondes"
     } else {
         "Charge CPU · 60 secondes"
     });
     chart.widget.add_css_class("gs-home-chart");
-    chart.widget.set_content_height(84);
-    panel.append(&chart.widget);
-    let link = gtk::Button::with_label(if gpu {
-        "Détails GPU →"
-    } else {
-        "Détails CPU →"
-    });
-    link.add_css_class("gs-home-detail-action");
-    link.set_halign(gtk::Align::End);
-    let weak = stack.downgrade();
-    link.connect_clicked(move |_| {
-        if let Some(s) = weak.upgrade() {
-            s.set_visible_child_name(if gpu { "Carte graphique" } else { "Processeur" });
-        }
-    });
-    let header = panel
-        .first_child()
-        .and_downcast::<gtk::Box>()
-        .expect("card header");
-    link.set_label("↗");
-    link.set_tooltip_text(Some(if gpu {
-        "Ouvrir les détails et contrôles GPU"
-    } else {
-        "Ouvrir les détails CPU"
-    }));
-    header.append(&link);
+    chart.widget.set_content_height(110);
+    chart_card.append(&chart.widget);
     HardwareCard {
         panel,
         gauge,
         chart,
-        values,
-        identity: name,
+        chart_card,
+        chart_value,
+        stats,
+        subtitle: caption,
+        vram,
     }
 }
 fn tile(view: &View, target: &str) -> String {
@@ -1529,322 +1605,142 @@ fn tile(view: &View, target: &str) -> String {
 }
 
 pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::BreakpointBin {
-    let root = column(8);
+    let _ = last;
+    let root = column(14);
     root.set_valign(gtk::Align::Start);
     root.add_css_class("gs-home");
-    root.set_margin_start(12);
-    root.set_margin_end(12);
-    root.set_margin_top(0);
-    root.set_margin_bottom(8);
-    root.append(&text("Accueil", "gs-home-title"));
-    root.append(&text(
-        "Vue d’ensemble de votre machine · Surveillance en temps réel · Accès rapide",
-        "gs-home-subtitle",
-    ));
+    root.add_css_class("gs-dash");
+    root.set_margin_start(18);
+    root.set_margin_end(18);
+    root.set_margin_top(18);
+    root.set_margin_bottom(14);
     let bin = adw::BreakpointBin::new();
-    let identity = action(
-        stack,
-        &format!(
-            "{} · {}",
-            tile(view, "Processeur"),
-            tile(view, "Carte graphique")
-        ),
-        &format!(
-            "{} · {} de RAM",
-            tile(view, "Système"),
-            tile(view, "Mémoire")
-        ),
-        "computer-symbolic",
-        "Système",
-        false,
+    let cpu = hardware(stack, &tile(view, "Processeur"), false);
+    let gpu = hardware(stack, &tile(view, "Carte graphique"), true);
+    let profile = crate::home_cards::ProfileCard::new(stack);
+    let hardware_row = crate::home_cards::responsive_grid(
+        vec![cpu.panel.clone().upcast(), gpu.panel.clone().upcast(), profile.widget.clone().upcast()],
+        crate::home_cards::hardware_layout,
     );
-    identity.add_css_class("gs-home-identity");
-    if let Some(label) = identity
-        .child()
-        .and_then(|w| w.last_child())
-        .and_then(|w| w.first_child())
-        .and_downcast::<gtk::Label>()
-    {
-        label.set_wrap(false);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        label.set_max_width_chars(43);
-    }
-    identity.set_tooltip_text(Some(
-        &view
-            .tiles
-            .iter()
-            .map(|t| format!("{} : {} · {}", t.title, t.value, t.detail))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    ));
-    let summary = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    summary.add_css_class("gs-home-summary");
-    summary.append(&identity);
-    let profile_label = text("En attente…", "gs-home-profile");
-    let profile_box = column(5);
-    profile_box.append(&text("Profil actif", "gs-home-caption"));
-    profile_box.append(&profile_label);
-    let profile_button = gtk::Button::new();
-    profile_button.set_child(Some(&profile_box));
-    profile_button.add_css_class("gs-home-chip");
-    let weak = stack.downgrade();
-    profile_button.connect_clicked(move |_| {
-        if let Some(s) = weak.upgrade() {
-            s.set_visible_child_name("profiles");
-        }
-    });
-    summary.append(&profile_button);
-    let previous = action(
-        stack,
-        "Aurelia",
-        last.and_then(|r| r.description.lines().next())
-            .unwrap_or("Aucun résultat"),
-        "applications-science-symbolic",
-        "laboratory",
-        false,
-    );
-    previous.add_css_class("gs-home-chip");
-    previous.remove_css_class("gs-home-action");
-    summary.append(&previous);
-    let live_state = text("● En attente", "gs-home-live-state");
-    let state = column(3);
-    state.append(&text("Collecte · lecture seule", "gs-home-caption"));
-    state.append(&live_state);
-    summary.append(&state);
-    root.append(&summary);
-    // The bin owns responsive setters; all other application pages retain their styles.
-    let columns = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    columns.set_hexpand(true);
-    let primary = column(10);
-    primary.set_hexpand(true);
-    let rail = column(10);
-    rail.set_width_request(210);
-    rail.set_hexpand(false);
-    let cpu_icon = view
-        .tiles
-        .iter()
-        .find(|t| t.target == "Processeur")
-        .map(|t| t.icon)
-        .unwrap_or("preferences-system-symbolic");
-    let gpu_icon = view
-        .tiles
-        .iter()
-        .find(|t| t.target == "Carte graphique")
-        .map(|t| t.icon)
-        .unwrap_or("video-display-symbolic");
-    let cpu = hardware(stack, "CPU", &tile(view, "Processeur"), false, cpu_icon);
-    let gpu = hardware(stack, "GPU", &tile(view, "Carte graphique"), true, gpu_icon);
-    let hardware_row = adaptive_row(&[&cpu.panel, &gpu.panel]);
-    primary.append(&hardware_row);
-    let engines = EnginePanel::new();
-    let metrics = engines.panel.clone();
-    let metrics_grid = engines.grid.clone();
-    let temperatures = card("Températures", "temperature-symbolic");
-    temperatures.add_css_class("gs-home-temperature-card");
+    root.append(&hardware_row);
+    // Temperatures: two-series chart; the detailed rows stay in the collector.
+    let (temperatures, heading) = crate::home_cards::card("Températures", "temperature-symbolic", "gs-dash-temps");
+    let legend_cpu = crate::home_cards::text("CPU —", "gs-dash-legend-cpu");
+    let legend_gpu = crate::home_cards::text("GPU —", "gs-dash-legend-gpu");
+    heading.append(&legend_cpu);
+    heading.append(&legend_gpu);
+    let temperature_chart = crate::home_cards::TemperatureChart::new();
+    temperatures.append(&temperature_chart.widget);
     let temp_cpu = temperature_row("CPU · max.", true);
     let temp_edge = temperature_row("GPU (Edge)", false);
     let temp_junction = temperature_row("GPU (Junction)", false);
     let temp_memory = temperature_row("Mem", false);
     for item in [&temp_cpu, &temp_edge, &temp_junction, &temp_memory] {
         update_temperature(item, None);
-        temperatures.append(&item.widget);
     }
-    let custom_temperatures = column(6);
-    custom_temperatures.set_visible(false);
-    temperatures.append(&custom_temperatures);
     let temperature_widgets = HomeTemperatures {
         automatic: [temp_cpu, temp_edge, temp_junction, temp_memory],
         names: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
         numbers: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
-        custom: custom_temperatures,
+        custom: column(6),
         rows: Rc::new(RefCell::new(Vec::new())),
     };
-    for value in &temperature_widgets.automatic {
-        temperature_widgets.align(value);
-    }
-    let middle = adaptive_row(&[&metrics, &temperatures]);
-    middle.set_homogeneous(false);
-    temperatures.set_hexpand(false);
-    temperatures.set_width_request(230);
-    primary.append(&middle);
+    let charts = crate::home_cards::responsive_grid(
+        vec![cpu.chart_card.clone().upcast(), gpu.chart_card.clone().upcast(), temperatures.clone().upcast()],
+        crate::home_cards::charts_layout,
+    );
+    root.append(&charts);
+    // GPU engines of the selected GPU, under the load charts.
+    let engines = EnginePanel::new();
+    root.append(&engines.panel);
     let selected_engine = engines.clone();
     let fan_widgets = crate::home_fan::Panel::new(move || selected_engine.selected());
-    let fan = fan_widgets.widget.clone();
-    let processes = card("Processus GPU · top 3", "view-list-symbolic");
-    let process_label = text("Première collecte en attente…", "gs-home-processes");
+    let quick = crate::home_cards::QuickGpu::new(stack);
+    let aurelia = crate::home_cards::aurelia_card(stack);
+    let last_game = crate::games_page::HomeCard::new(stack);
+    let results = column(16);
+    results.set_hexpand(true);
+    results.append(&last_game.widget);
+    let lower = crate::home_cards::responsive_grid(
+        vec![quick.widget.clone().upcast(), aurelia.clone().upcast(), results.clone().upcast()],
+        crate::home_cards::lower_layout,
+    );
+    root.append(&lower);
+    // Bottom strip: memory, storage and GPU activity.
+    let strip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    strip.add_css_class("gs-dash-card");
+    strip.add_css_class("gs-dash-strip");
+    let vram_meter = crate::home_cards::Meter::new("VRAM", "gs-ram");
+    let ram_meter = crate::home_cards::Meter::new("Mémoire (RAM)", "gs-ram");
+    let storage_meter = crate::home_cards::Meter::new("Stockage", "gs-ssd");
+    let activity = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    activity.add_css_class("gs-dash-meter");
+    activity.set_hexpand(true);
+    let list_icon = icon("view-list-symbolic", 30);
+    list_icon.add_css_class("gs-dash-accent");
+    list_icon.set_valign(gtk::Align::Start);
+    activity.append(&list_icon);
+    let processes = column(3);
+    processes.set_hexpand(true);
+    processes.append(&crate::home_cards::text("Activité GPU (top 3)", "gs-dash-row-heading"));
+    let process_label = text("Première collecte en attente…", "gs-dash-muted");
+    process_label.set_wrap(true);
+    process_label.set_max_width_chars(40);
     processes.append(&process_label);
     let mut process_rows = Vec::new();
     for _ in 0..3 {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         row.set_visible(false);
         let image = gtk::Image::new();
-        image.set_pixel_size(30);
+        image.set_pixel_size(18);
         image.set_valign(gtk::Align::Center);
-        let fallback = icon("applications-games-symbolic", 30);
+        let fallback = icon("applications-games-symbolic", 18);
         fallback.add_css_class("gs-home-icon");
-        let label = text("", "gs-home-processes");
+        let label = text("", "gs-dash-process");
         label.set_selectable(true);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         row.append(&image);
         row.append(&fallback);
         row.append(&label);
         processes.append(&row);
         process_rows.push((row, image, fallback, label));
     }
+    activity.append(&processes);
     let process_widgets = HomeProcesses {
         note: process_label,
         rows: process_rows,
     };
-    let open_processes = gtk::Button::with_label("Tous les processus GPU →");
-    open_processes.add_css_class("gs-home-detail-action");
-    let weak = stack.downgrade();
-    open_processes.connect_clicked(move |_| {
-        if let Some(s) = weak.upgrade() {
-            s.set_visible_child_name("Carte graphique");
-        }
-    });
-    processes.append(&open_processes);
-    let lower = adaptive_row(&[&fan, &processes]);
-    primary.append(&lower);
-    let quick = card("Actions rapides", "system-run-symbolic");
-    quick.append(&action(
-        stack,
-        "Lancer Aurelia",
-        "Choisir une évaluation",
-        "applications-science-symbolic",
-        "laboratory",
-        true,
-    ));
-    quick.append(&controls(stack));
-    quick.append(&action(
-        stack,
-        "Profils",
-        "Profils et applications",
-        "applications-games-symbolic",
-        "profiles",
-        false,
-    ));
-    quick.append(&action(
-        stack,
-        "Historique",
-        "Résultats et comparaisons",
-        "document-open-recent-symbolic",
-        "laboratory",
-        false,
-    ));
-    rail.append(&quick);
-    let benchmark = card("Dernier benchmark", "applications-science-symbolic");
-    benchmark.add_css_class("gs-home-benchmark");
-    let scene = artwork();
-    scene.set_content_height(92);
-    scene.add_css_class("gs-home-aurelia-art");
-    benchmark.append(&scene);
-    if let Some(report) = last {
-        let result = text(
-            report
-                .description
-                .lines()
-                .next()
-                .unwrap_or("Résultat disponible"),
-            "gs-home-result",
-        );
-        result.set_max_width_chars(22);
-        benchmark.append(&result);
-        let detail = text(&report.description, "gs-home-caption");
-        detail.set_max_width_chars(28);
-        detail.set_selectable(true);
-        benchmark.append(&detail);
-        let export = gtk::Button::with_label("Ouvrir le résultat JSON");
-        export.add_css_class("gs-home-action");
-        let file = gtk::gio::File::for_path(&report.path);
-        export.connect_clicked(move |_| {
-            gtk::FileLauncher::new(Some(&file)).launch(
-                None::<&gtk::Window>,
-                None::<&gtk::gio::Cancellable>,
-                |result| {
-                    if let Err(error) = result {
-                        tracing::warn!(%error, "Opening benchmark export failed");
-                    }
-                },
-            )
-        });
-        benchmark.append(&export);
-    } else {
-        benchmark.append(&text("Aucun résultat enregistré", "gs-home-heading"));
-        benchmark.append(&text("Lancez une évaluation Aurelia pour mesurer votre configuration. Aucun score n’est estimé.", "gs-home-caption"));
-    }
-    rail.append(&benchmark);
-    columns.append(&primary);
-    columns.append(&rail);
-    root.append(&columns);
-    compact(&bin, &[&columns], 850.);
-    let narrow = compact(
-        &bin,
-        &[&columns, &hardware_row, &middle, &lower, &summary],
-        620.,
+    let meters = crate::home_cards::responsive_grid(
+        vec![
+            vram_meter.widget.clone().upcast(),
+            ram_meter.widget.clone().upcast(),
+            storage_meter.widget.clone().upcast(),
+            activity.clone().upcast(),
+        ],
+        crate::home_cards::strip_layout,
     );
-    narrow.add_setter(
-        &metrics_grid,
-        "min-children-per-line",
-        Some(&1u32.to_value()),
-    );
-    narrow.add_setter(
-        &metrics_grid,
-        "max-children-per-line",
-        Some(&2u32.to_value()),
-    );
-    let wide = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MinWidth,
-        1100.,
-        adw::LengthUnit::Px,
-    ));
-    for chart in [&cpu.chart.widget, &gpu.chart.widget] {
-        wide.add_setter(chart, "content-height", Some(&100i32.to_value()));
-    }
-    wide.add_setter(&temperatures, "width-request", Some(&320i32.to_value()));
-    bin.add_breakpoint(wide);
-    let spacious = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MinWidth,
-        1650.,
-        adw::LengthUnit::Px,
-    ));
-    for chart in [&cpu.chart.widget, &gpu.chart.widget] {
-        spacious.add_setter(chart, "content-height", Some(&160i32.to_value()));
-    }
-    spacious.add_setter(&temperatures, "width-request", Some(&410i32.to_value()));
-    spacious.add_setter(&rail, "width-request", Some(&280i32.to_value()));
-    bin.add_breakpoint(spacious);
-
-    let banner = action(
-        stack,
-        "Aurelia",
-        "Suite de benchmarks et analyses de performances",
-        "applications-science-symbolic",
-        "laboratory",
-        true,
-    );
-    banner.add_css_class("gs-home-banner");
-    if let Some(content) = banner.child().and_downcast::<gtk::Box>() {
-        let launch_label = text("Lancer une évaluation  ›", "gs-home-banner-command");
-        launch_label.set_hexpand(false);
-        launch_label.set_valign(gtk::Align::Center);
-        content.append(&launch_label);
-    }
-    root.append(&banner);
+    strip.append(&meters);
+    root.append(&strip);
     let sources = text(
         "Mesures en attente · collecte suspendue hors Accueil et pendant les benchmarks.",
         "gs-home-sources",
     );
     let source_details = gtk::Expander::new(Some("Sources et disponibilité des capteurs"));
+    source_details.add_css_class("gs-dash-sources");
     source_details.set_child(Some(&sources));
+    source_details.set_tooltip_text(Some(&format!(
+        "Inventaire au démarrage : Unix {} · Actualiser pour renouveler la configuration matérielle.",
+        view.captured
+    )));
     root.append(&source_details);
-    let note = text(
-        &format!(
-            "Inventaire au démarrage : Unix {} · Actualiser pour renouveler la configuration matérielle.",
-            view.captured
-        ),
-        "gs-home-caption",
-    );
-    source_details.set_tooltip_text(Some(note.text().as_str()));
+    let live_state = text("● En attente", "gs-home-live-state");
+    let home = HomeExtras {
+        profile,
+        quick,
+        temperature_chart,
+        legend: (legend_cpu, legend_gpu),
+        meters: (vram_meter, ram_meter, storage_meter),
+    };
     start_live(
         stack,
         &root,
@@ -1854,7 +1750,7 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
         temperature_widgets,
         fan_widgets,
         process_widgets,
-        profile_label,
+        home,
         sources,
         live_state,
         hardware_row,
@@ -1869,11 +1765,22 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     bin.set_hexpand(true);
     bin.set_vexpand(true);
     let atmosphere = gtk::Overlay::new();
-    atmosphere.set_child(Some(&backdrop(Some(&banner))));
+    atmosphere.set_child(Some(&backdrop(None)));
     atmosphere.add_overlay(&scroll);
     atmosphere.set_measure_overlay(&scroll, true);
     bin.set_child(Some(&atmosphere));
     bin
+}
+struct HomeExtras {
+    profile: crate::home_cards::ProfileCard,
+    quick: crate::home_cards::QuickGpu,
+    temperature_chart: crate::home_cards::TemperatureChart,
+    legend: (gtk::Label, gtk::Label),
+    meters: (
+        crate::home_cards::Meter,
+        crate::home_cards::Meter,
+        crate::home_cards::Meter,
+    ),
 }
 #[allow(clippy::too_many_arguments)]
 fn start_live(
@@ -1885,10 +1792,10 @@ fn start_live(
     temps: HomeTemperatures,
     fan_widgets: crate::home_fan::Panel,
     processes: HomeProcesses,
-    profile_label: gtk::Label,
+    home: HomeExtras,
     sources: gtk::Label,
     live_state: gtk::Label,
-    hardware_row: gtk::Box,
+    hardware_row: gtk::Grid,
 ) {
     let (request_tx, request_rx) = mpsc::sync_channel::<Request>(1);
     let (reading_tx, reading_rx) = mpsc::sync_channel(1);
@@ -1942,15 +1849,7 @@ fn start_live(
                 _root.remove_css_class("gs-home-compact-height");
             }
             fan_widgets.adapt(compact);
-            let chart_height = if compact {
-                80
-            } else if _root.width() >= 1650 {
-                160
-            } else if _root.width() >= 1100 {
-                100
-            } else {
-                84
-            };
+            let chart_height = if _root.width() >= 2200 { 170 } else { 110 };
             for chart in [&cpu.chart.widget, &gpu.chart.widget] {
                 if chart.content_height() != chart_height {
                     chart.set_content_height(chart_height);
@@ -1969,6 +1868,7 @@ fn start_live(
             engines.suspend();
             cpu.gauge.set(None);
             gpu.gauge.set(None);
+            home.temperature_chart.push(None, None);
         }
         if active != visible {
             live_state.set_text(if active {
@@ -1991,16 +1891,14 @@ fn start_live(
                 });
                 cpu.gauge.set(reading.cpu);
                 cpu.chart.push(reading.cpu);
-                cpu.values[0].set(reading.cpu_temperature, "°C");
+                cpu.chart_value.set_text(&crate::home_cards::number(reading.cpu, 0, "%"));
+                cpu.stats[0].set(reading.cpu_temperature, 1, "°C");
                 let power = reading.cpu_power.as_ref();
-                cpu.values[1].set(power.and_then(|p| p.watts), "W");
-                if power.and_then(|p| p.watts).is_none() {
-                    cpu.values[1].label.set_text("Non disponible");
-                }
-                cpu.values[1]
-                    .label
+                cpu.stats[1].set(power.and_then(|p| p.watts), 1, "W");
+                cpu.stats[1]
+                    .widget
                     .set_tooltip_text(power.map(|p| p.detail.as_str()));
-                cpu.values[2].set(reading.frequency, "GHz");
+                cpu.stats[2].set(reading.frequency, 2, "GHz");
                 if gpu_id != reading.gpu_id {
                     gpu.chart.clear();
                     engines.clear();
@@ -2009,8 +1907,8 @@ fn start_live(
                 let utilization = metric(&reading.gpu, Metric::Utilization);
                 gpu.gauge.set(utilization);
                 gpu.chart.push(utilization);
+                gpu.chart_value.set_text(&crate::home_cards::number(utilization, 0, "%"));
                 let gpu_available = !reading.gpu.is_empty();
-                hardware_row.set_homogeneous(true);
                 if gpu_available {
                     gpu.panel.remove_css_class("gs-home-no-sensors");
                 } else {
@@ -2022,17 +1920,42 @@ fn start_live(
                 let power = metric(&reading.gpu, Metric::Power);
                 let vram = metric(&reading.gpu, Metric::VramUsed)
                     .zip(metric(&reading.gpu, Metric::VramTotal));
-                gpu.values[0].set(edge, "°C");
-                gpu.values[1].set(junction, "°C");
-                gpu.values[2].set(power, "W");
-                gpu.values[3].memory(vram);
-                gpu.identity.set_text(
-                    &reading
-                        .gpu_id
-                        .as_ref()
-                        .map(|id| format!("Capteurs AMDGPU · {id}"))
-                        .unwrap_or_else(|| "Capteurs AMDGPU indisponibles".into()),
-                );
+                gpu.stats[0].set(edge, 1, "°C");
+                gpu.stats[0].detail(&junction.map(|j| format!("Junction {}", crate::home_cards::number(Some(j), 1, "°C"))).unwrap_or_default());
+                gpu.stats[1].set(power, 1, "W");
+                gpu.stats[2].set(metric(&reading.gpu, Metric::CoreClock), 0, "MHz");
+                gpu.stats[2].detail(&home.quick.max_clock().map(|m| format!("(max {} MHz)", crate::home_cards::number(Some(m as f64), 0, "").trim_end())).unwrap_or_default());
+                let vram_bytes = vram.map(|(used, total)| (used, total));
+                if let Some((value, bar, share)) = &gpu.vram {
+                    match vram_bytes.filter(|(u, t)| *t > 0. && *u >= 0. && u <= t) {
+                        Some((used, total)) => {
+                            value.set_text(&format!("{} / {} Gio", crate::home_cards::number(Some(used / 1073741824.), 1, ""), crate::home_cards::number(Some(total / 1073741824.), 1, "")));
+                            bar.set_fraction(used / total);
+                            share.set_text(&format!("{:.0} %", 100. * used / total));
+                        }
+                        None => {
+                            value.set_text("—");
+                            bar.set_fraction(0.);
+                            share.set_text("");
+                        }
+                    }
+                }
+                home.meters.0.set(vram_bytes.map(|v| v.0), vram_bytes.map(|v| v.1), false);
+                gpu.subtitle.set_text(&match (reading.gpu_id.as_ref(), vram_bytes) {
+                    (Some(_), Some((_, total))) => format!("AMDGPU · VRAM {} Gio", (total / 1073741824.).round()),
+                    (Some(id), None) => format!("AMDGPU · {id}"),
+                    _ => "Capteurs AMDGPU indisponibles".into(),
+                });
+                home.quick.set_gpu(reading.gpu_id.as_deref());
+                home.profile.set_gpu(reading.gpu_id.as_deref());
+                let ram = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| memory(&t));
+                home.meters.1.set(ram.map(|r| r.0), ram.map(|r| r.1), false);
+                let disk = crate::home_cards::home_filesystem();
+                home.meters.2.set(disk.map(|d| d.0), disk.map(|d| d.1), true);
+                let gpu_temperature = temperature(&reading.gpu, &["edge"]);
+                home.temperature_chart.push(reading.cpu_temperature, gpu_temperature);
+                home.legend.0.set_text(&format!("CPU {}", crate::home_cards::number(reading.cpu_temperature, 1, "°C")));
+                home.legend.1.set_text(&format!("GPU {}", crate::home_cards::number(gpu_temperature, 1, "°C")));
                 engines.update(&reading.devices, &reading.engines);
                 temps.update(
                     &reading.temperatures,
@@ -2043,6 +1966,7 @@ fn start_live(
                         temperature(&reading.gpu, &["mem", "vram"]),
                     ],
                 );
+                home.quick.update_fan(metric(&reading.gpu, Metric::FanSpeed), reading.fan_pwm);
                 fan_widgets.update(
                     reading.gpu_id.as_ref(),
                     reading.fan_curve,
@@ -2053,12 +1977,7 @@ fn start_live(
                     processes.update(value);
                 }
                 if let Some(value) = reading.profile {
-                    if value == "Agent indisponible" {
-                        profile_label.add_css_class("gs-home-profile-unavailable");
-                    } else {
-                        profile_label.remove_css_class("gs-home-profile-unavailable");
-                    }
-                    profile_label.set_text(&value);
+                    home.profile.set_active(&value);
                 }
                 sources.set_text(&reading.sources);
             }
@@ -2096,6 +2015,83 @@ fn start_live(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Synthetic engine readings for the explicit capture below (never a measurement).
+    fn engine_specimen() -> Vec<gameshift_telemetry::engines::Reading> {
+        use gameshift_telemetry::engines::{Reading, State};
+        [("3D / GFX", false, 612.4), ("Compute", false, 84.0), ("Encodage vidéo", false, 0.0), ("Vidéo / VCN", true, 12.5)]
+            .into_iter()
+            .map(|(title, percent, value)| Reading {
+                state: State::Available,
+                sampled_at: Some(Instant::now()),
+                title,
+                percent,
+                detected: true,
+                value: Some(value),
+                source: "Données de démonstration".into(),
+                detail: "Capture visuelle de test".into(),
+            })
+            .collect()
+    }
+    #[test]
+    #[ignore = "Explicit GTK capture only; requires GAMESHIFT_ENGINE_VISUAL_TEST=<dir> and a display"]
+    fn engine_card_capture() {
+        let Ok(directory) = std::env::var("GAMESHIFT_ENGINE_VISUAL_TEST") else { return };
+        gtk::init().unwrap();
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(include_str!("style.css"));
+        gtk::style_context_add_provider_for_display(
+            &gtk::gdk::Display::default().unwrap(),
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+        for (width, height) in [(1100, 1000), (560, 1000), (640, 800)] {
+            let panel = EnginePanel::new();
+            let readings = engine_specimen();
+            panel.update(&["0000:03:00.0".into()], &readings);
+            let wave = |base: f64, amplitude: f64, phase: f64| -> Vec<Option<f64>> {
+                (0..60)
+                    .map(|i| {
+                        let t = i as f64 / 4. + phase;
+                        Some((base + amplitude * (t.sin() + 0.4 * (2.7 * t).sin())).max(0.))
+                    })
+                    .collect()
+            };
+            let series = [wave(56., 18., 0.), wave(7., 4., 1.3), vec![Some(0.); 60], wave(11., 6., 0.6)];
+            for (tile, values) in panel.tiles.iter().zip(series) {
+                tile.chart.fill_for_capture(&values);
+            }
+            let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            root.add_css_class("gs-home");
+            root.add_css_class("gs-dash");
+            root.set_margin_top(16);
+            root.set_margin_bottom(16);
+            root.set_margin_start(16);
+            root.set_margin_end(16);
+            root.append(&panel.panel);
+            let window = gtk::Window::new();
+            window.add_css_class("gs-window");
+            window.set_default_size(width, 300);
+            window.set_child(Some(&root));
+            window.present();
+            let context = gtk::glib::MainContext::default();
+            let until = Instant::now() + Duration::from_millis(1500);
+            while Instant::now() < until {
+                context.iteration(false);
+                if panel.panel.width() > 0 {
+                    panel.adapt(height);
+                }
+            }
+            let paintable = gtk::WidgetPaintable::new(Some(&window));
+            let snapshot = gtk::Snapshot::new();
+            paintable.snapshot(&snapshot, window.width() as f64, window.height() as f64);
+            let node = snapshot.to_node().unwrap();
+            let texture = window.renderer().unwrap().render_texture(&node, None);
+            texture
+                .save_to_png(format!("{directory}/moteurs-{}x{}.png", window.width(), window.height()))
+                .unwrap();
+            window.destroy();
+        }
+    }
     #[test]
     fn temperature_gauges_are_not_critical_thresholds_and_missing_is_not_zero() {
         assert_eq!(temperature_fraction(None), None);
@@ -2109,6 +2105,17 @@ mod tests {
         assert_eq!(pwm_percent("256"), None);
         assert_eq!(pwm_percent("-1"), None);
         assert_eq!(pwm_percent("NaN"), None);
+    }
+    #[test]
+    fn engine_tiles_show_percent_estimates_capped_and_no_number_when_unmeasured() {
+        use gameshift_telemetry::engines::State;
+        assert!(engine_display_percent(Some(612.4), false, State::Available).is_some_and(|p| (p - 61.24).abs() < 1e-9));
+        assert_eq!(engine_display_percent(Some(2400.), false, State::Available), Some(100.));
+        assert_eq!(engine_display_percent(Some(12.5), true, State::Available), Some(12.5));
+        assert_eq!(engine_display_percent(Some(101.), true, State::Available), None);
+        assert_eq!(engine_display_percent(Some(5.), true, State::Impossible), None);
+        assert_eq!(engine_display_percent(None, false, State::Unavailable), None);
+        assert_eq!(engine_percent_text(61.24), "61,2");
     }
     #[test]
     fn engine_percentages_use_french_decimal_and_distinguish_invalid_from_missing() {

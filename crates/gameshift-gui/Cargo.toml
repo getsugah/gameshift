@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+gameshift-games.workspace = true
 gameshift-profiles = { path = "../gameshift-profiles" }
 gameshift-control = { path = "../gameshift-control" }
 gameshift-cpu.workspace = true
@@ -19,3 +20,5 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
+# add_font_file (Pango 1.56, Debian 13 baseline) for the bundled Inter font.
+pango = { version = "0.22", features = ["v1_56"] }

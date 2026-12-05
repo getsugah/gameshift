@@ -1,13 +1,36 @@
 //! Global destinations above the workspace; contextual destinations on the left.
 use adw::prelude::*;
 
-pub fn top(stack: &gtk::Stack) -> gtk::Box {
+/// Top-level section of a workspace page name.
+pub fn section(page: Option<&str>) -> &'static str {
+    match page {
+        Some("Système" | "Mémoire" | "Stockage") | None => "overview",
+        Some("Carte graphique" | "Processeur") => "performances",
+        Some("laboratory") => "laboratory",
+        Some("profiles") => "profiles",
+        Some("games") => "games",
+        Some("settings") => "settings",
+        Some(_) => "overview",
+    }
+}
+fn window_button(icon: &'static str, tooltip: &str, action: &'static str) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.set_child(Some(&crate::overview::icon(icon, 16)));
+    button.set_tooltip_text(Some(tooltip));
+    button.add_css_class("gs-window-button");
+    button.set_valign(gtk::Align::Center);
+    button.connect_clicked(move |button| {
+        let _ = button.activate_action(action, None);
+    });
+    button
+}
+pub fn top(stack: &gtk::Stack, refresh: &gtk::Button, window_title: &gtk::Label) -> gtk::WindowHandle {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     bar.add_css_class("gs-workspace-topbar");
     let brand = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     brand.add_css_class("gs-workspace-brand");
-    brand.set_width_request(230);
-    let mark = crate::overview::icon("gameshift", 48);
+    brand.set_valign(gtk::Align::Center);
+    let mark = crate::overview::icon("gameshift", 52);
     mark.add_css_class("gs-brand-mark");
     brand.append(&mark);
     let words = gtk::Box::new(gtk::Orientation::Vertical, 3);
@@ -21,19 +44,27 @@ pub fn top(stack: &gtk::Stack) -> gtk::Box {
     words.append(&subtitle);
     brand.append(&words);
     bar.append(&brand);
-    let navigation = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    navigation.set_homogeneous(true);
+    let navigation = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    navigation.add_css_class("gs-workspace-tabs");
+    navigation.set_homogeneous(false);
     navigation.set_halign(gtk::Align::Center);
     navigation.set_hexpand(true);
     let mut first = None;
-    for (name, title, icon) in [
-        ("overview", "Accueil", "view-grid-symbolic"),
-        ("Carte graphique", "GPU", "video-display-symbolic"),
-        ("Processeur", "CPU", "preferences-system-symbolic"),
-        ("laboratory", "Benchmarks", "applications-science-symbolic"),
-        ("profiles", "Profils", "applications-games-symbolic"),
-        ("settings", "Réglages", "preferences-system-symbolic"),
-    ] {
+    let destinations = [
+        ("overview", "overview", "Accueil", "gs-home"),
+        ("performances", "Carte graphique", "Performances", "gs-gauge"),
+        ("laboratory", "laboratory", "Benchmarks", "gs-bars"),
+        ("profiles", "profiles", "Profils", "gs-users"),
+        ("games", "games", "Jeux", "gs-gamepad"),
+        ("settings", "settings", "Réglages", "gs-gear"),
+    ];
+    for (index, (key, page, label, icon)) in destinations.into_iter().enumerate() {
+        if index > 0 {
+            let divider = gtk::Separator::new(gtk::Orientation::Vertical);
+            divider.add_css_class("gs-workspace-divider");
+            divider.set_valign(gtk::Align::Center);
+            navigation.append(&divider);
+        }
         let button = gtk::ToggleButton::new();
         button.add_css_class("gs-workspace-tab");
         button.set_group(first.as_ref());
@@ -41,26 +72,26 @@ pub fn top(stack: &gtk::Stack) -> gtk::Box {
             first = Some(button.clone());
             button.set_active(true);
         }
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 5);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
         content.set_halign(gtk::Align::Center);
-        content.append(&crate::overview::icon(icon, 27));
-        content.append(&gtk::Label::new(Some(title)));
+        content.append(&crate::overview::icon(icon, 28));
+        content.append(&gtk::Label::new(Some(label)));
         button.set_child(Some(&content));
+        button.set_tooltip_text(Some(label));
         let weak = stack.downgrade();
-        button.connect_clicked(move |_| {
+        button.connect_clicked(move |button| {
             if let Some(stack) = weak.upgrade() {
-                stack.set_visible_child_name(name);
+                if section(stack.visible_child_name().as_deref()) != key {
+                    stack.set_visible_child_name(page);
+                } else if !button.is_active() {
+                    button.set_active(true);
+                }
             }
         });
         let weak = button.downgrade();
         stack.connect_visible_child_name_notify(move |stack| {
             if let Some(button) = weak.upgrade() {
-                let selected = stack.visible_child_name();
-                let selected = match selected.as_deref() {
-                    Some("Système" | "Mémoire" | "Stockage") => Some("overview"),
-                    other => other,
-                };
-                button.set_active(selected == Some(name));
+                button.set_active(section(stack.visible_child_name().as_deref()) == key);
             }
         });
         navigation.append(&button);
@@ -72,13 +103,34 @@ pub fn top(stack: &gtk::Stack) -> gtk::Box {
         .hexpand(true)
         .build();
     bar.append(&scroll);
-    bar
+    window_title.add_css_class("gs-window-title");
+    window_title.set_visible(false);
+    bar.append(window_title);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    controls.add_css_class("gs-window-controls");
+    controls.set_valign(gtk::Align::Center);
+    refresh.add_css_class("gs-window-button");
+    refresh.set_valign(gtk::Align::Center);
+    controls.append(refresh);
+    controls.append(&window_button("gs-minimize", "Réduire", "window.minimize"));
+    controls.append(&window_button("gs-maximize", "Agrandir", "window.toggle-maximized"));
+    controls.append(&window_button("gs-close", "Fermer", "window.close"));
+    bar.append(&controls);
+    let weak = refresh.downgrade();
+    stack.connect_visible_child_name_notify(move |stack| {
+        if let Some(refresh) = weak.upgrade() {
+            refresh.set_visible(section(stack.visible_child_name().as_deref()) == "overview");
+        }
+    });
+    let handle = gtk::WindowHandle::new();
+    handle.set_child(Some(&bar));
+    handle
 }
 pub fn sidebar(stack: &gtk::Stack) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.add_css_class("gs-sidebar");
     root.add_css_class("gs-context-sidebar");
-    root.set_width_request(230);
+    root.set_width_request(250);
     root.set_hexpand(false);
     let pages = gtk::Stack::new();
     pages.set_vexpand(true);
@@ -95,43 +147,25 @@ pub fn sidebar(stack: &gtk::Stack) -> gtk::Box {
             ],
         ),
         (
-            "Carte graphique",
-            vec![(
-                "Carte graphique",
-                "Carte graphique",
-                "video-display-symbolic",
-            )],
-        ),
-        (
-            "Processeur",
-            vec![("Processeur", "Processeur", "preferences-system-symbolic")],
+            "performances",
+            vec![
+                ("GPU", "Carte graphique", "gs-gpu"),
+                ("CPU", "Processeur", "gs-cpu"),
+            ],
         ),
         (
             "laboratory",
             vec![
-                ("Aurelia", "summary", "applications-science-symbolic"),
-                (
-                    "Résultats & Historique",
-                    "history",
-                    "document-open-recent-symbolic",
-                ),
-                ("Comparaison", "comparison", "view-grid-symbolic"),
-                ("Protocoles", "protocol", "emblem-system-symbolic"),
-                (
-                    "Configuration",
-                    "configuration",
-                    "dialog-information-symbolic",
-                ),
+                ("Aurelia", "summary", "gs-aurelia"),
+                ("Résultats & Historique", "history", "gs-stack"),
+                ("Comparaison", "comparison", "gs-scales"),
+                ("Protocoles", "protocol", "gs-gear"),
+                ("Configuration", "configuration", "gs-info"),
             ],
         ),
-        (
-            "profiles",
-            vec![("Profils GPU", "profiles", "applications-games-symbolic")],
-        ),
-        (
-            "settings",
-            vec![("Réglages", "settings", "preferences-system-symbolic")],
-        ),
+        ("profiles", vec![("Profils GPU", "profiles", "gs-users")]),
+        ("games", vec![("Bibliothèque", "games", "gs-gamepad")]),
+        ("settings", vec![("Réglages", "settings", "gs-gear")]),
     ] {
         let menu = gtk::Box::new(gtk::Orientation::Vertical, 6);
         menu.set_margin_top(16);
@@ -169,6 +203,16 @@ pub fn sidebar(stack: &gtk::Stack) -> gtk::Box {
             context_buttons.borrow_mut().insert(target, button.clone());
             menu.append(&button);
         }
+        if name != "laboratory" {
+            let buttons = context_buttons.clone();
+            stack.connect_visible_child_name_notify(move |stack| {
+                if let Some(visible) = stack.visible_child_name() {
+                    if let Some(button) = buttons.borrow().get(visible.as_str()) {
+                        button.set_active(true);
+                    }
+                }
+            });
+        }
         if name == "laboratory" {
             let connected = std::cell::Cell::new(false);
             stack.connect_visible_child_name_notify(move |stack| {
@@ -203,31 +247,55 @@ pub fn sidebar(stack: &gtk::Stack) -> gtk::Box {
         }
         pages.add_named(&menu, Some(name));
     }
+    let decoration = decoration();
+    decoration.set_visible(false);
     let weak = pages.downgrade();
+    let weak_decoration = decoration.downgrade();
+    let weak_root = root.downgrade();
     stack.connect_visible_child_name_notify(move |stack| {
+        let selected = section(stack.visible_child_name().as_deref());
         if let Some(pages) = weak.upgrade() {
-            let selected = stack.visible_child_name();
-            let selected = match selected.as_deref() {
-                Some("Système" | "Mémoire" | "Stockage") => "overview",
-                Some(name) => name,
-                None => "overview",
-            };
             pages.set_visible_child_name(selected);
+        }
+        // Monitoring sections (Accueil, Performances) use the teal accent.
+        let teal = matches!(selected, "overview" | "performances");
+        if let Some(decoration) = weak_decoration.upgrade() {
+            decoration.set_visible(!teal);
+        }
+        if let Some(root) = weak_root.upgrade().and_then(|r| r.root()) {
+            if teal {
+                root.add_css_class("gs-section-home");
+            } else {
+                root.remove_css_class("gs-section-home");
+            }
         }
     });
     let overlay = gtk::Overlay::new();
-    overlay.set_child(Some(&decoration()));
+    let ground = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    ground.add_css_class("gs-context-ground");
+    ground.append(&decoration);
+    overlay.set_child(Some(&ground));
     overlay.add_overlay(&pages);
     overlay.set_measure_overlay(&pages, true);
     overlay.set_vexpand(true);
     root.append(&overlay);
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    footer.add_css_class("gs-context-footer");
+    footer.set_margin_bottom(20);
+    footer.set_margin_start(22);
+    let dot = gtk::Label::new(Some("●"));
+    dot.add_css_class("gs-context-dot");
+    dot.set_valign(gtk::Align::Start);
+    footer.append(&dot);
     let version = gtk::Label::new(Some(&format!(
-        "GameShift v{}\nAurelia",
-        env!("CARGO_PKG_VERSION")
+        "GameShift v{}\nAurelia {} (système v3)",
+        env!("CARGO_PKG_VERSION"),
+        gameshift_system_bench::system::scoring::abp::VERSION
     )));
     version.add_css_class("gs-context-version");
-    version.set_margin_bottom(22);
-    root.append(&version);
+    version.set_xalign(0.);
+    footer.append(&version);
+    root.append(&footer);
     root
 }
 fn decoration() -> gtk::DrawingArea {
@@ -237,10 +305,10 @@ fn decoration() -> gtk::DrawingArea {
     area.set_draw_func(|_, c, width, height| {
         let w = width as f64;
         let h = height as f64;
-        c.set_source_rgb(0.038, 0.048, 0.063);
+        c.set_source_rgb(0.043, 0.063, 0.086);
         let _ = c.paint();
         let halo =
-            gtk::cairo::RadialGradient::new(w * 0.39, h * 0.65, 0., w * 0.39, h * 0.65, w * 0.8);
+            gtk::cairo::RadialGradient::new(w * 0.15, h * 0.9, 0., w * 0.15, h * 0.9, w * 0.9);
         halo.add_color_stop_rgba(0., 1., 0.43, 0.01, 0.20);
         halo.add_color_stop_rgba(0.45, 0.75, 0.18, 0.01, 0.08);
         halo.add_color_stop_rgba(1., 0., 0., 0., 0.);
@@ -252,24 +320,24 @@ fn decoration() -> gtk::DrawingArea {
                 let path = |c: &gtk::cairo::Context| {
                     c.new_path();
                     if family == 0 {
-                        c.move_to(-0.2 * w, 0.83 * h + offset);
+                        c.move_to(-0.1 * w, 1.02 * h + offset * 1.4);
                         c.curve_to(
-                            0.30 * w,
-                            0.83 * h + offset,
-                            0.53 * w,
-                            0.43 * h + offset,
-                            1.2 * w,
-                            0.40 * h + offset,
+                            0.38 * w,
+                            0.97 * h + offset,
+                            0.52 * w,
+                            0.70 * h + offset * 0.8,
+                            1.15 * w,
+                            0.64 * h + offset * 0.6,
                         );
                     } else {
-                        c.move_to(-0.2 * w, 0.50 * h + offset);
+                        c.move_to(-0.1 * w, 0.90 * h + offset * 0.7);
                         c.curve_to(
                             0.30 * w,
-                            0.50 * h + offset,
-                            0.52 * w,
-                            0.81 * h + offset,
-                            1.2 * w,
-                            0.88 * h + offset,
+                            0.93 * h + offset * 1.2,
+                            0.62 * w,
+                            0.80 * h + offset,
+                            1.15 * w,
+                            0.78 * h + offset * 0.5,
                         );
                     }
                 };

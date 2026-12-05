@@ -1,0 +1,23 @@
+{
+  "version": "0.5.0-alpha.3",
+  "distribution": "20261205",
+  "rust_tests_passed": 216,
+  "rust_tests_ignored": 8,
+  "private_path_and_token_scan": "passed",
+  "cryptographic_markers": "unchanged upstream Debian GnuTLS test vectors and libssh2 format delimiter",
+  "artifact_checksums": "passed",
+  "glibc_baseline": "2.41, 101 artifacts within baseline",
+  "native_library_inventory": "95 Debian libraries, same set as the previous reviewed inventory; 10 updated to current Debian 13 security versions",
+  "read_only_smoke_checks": [
+    "--diagnose-json",
+    "--controls-json",
+    "--community-diagnostic-json",
+    "--system-bench --plan",
+    "--profiles --version"
+  ],
+  "historical_aurelia_sources": "8 unchanged",
+  "game_statistics_layer": "tested by the author with Vulkan games before publication",
+  "hardware_validated": false,
+  "graphical_tests_run": false,
+  "git_history_exported": false
+}

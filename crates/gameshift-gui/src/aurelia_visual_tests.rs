@@ -76,7 +76,11 @@ fn specimen(reference: bool) -> Session {
         .collect::<Vec<_>>();
     let categories=["cpu","cache","ram","gpu","combined","glibc","applications","storage"].into_iter().map(|id|{
         let selected=metrics.iter().filter(|m|m.category==id).cloned().collect::<Vec<_>>();
-        let raw=match id{"gpu"=>serde_json::json!({"identity":{"name":"AMD Radeon RX 7800 XT","driver_name":"RADV · test UI","software":false},"passes":[{"frames":frames}],"synthetic_test_only":true}),"storage"=>serde_json::json!({"volume":"NVMe · test UI","synthetic_test_only":true}),_=>serde_json::json!({"synthetic_test_only":true})};
+        let raw=match id{"gpu"=>serde_json::json!({"identity":{"name":"AMD Radeon RX 7800 XT","driver_name":"RADV · test UI","software":false},"passes":[{"frames":frames}],"synthetic_test_only":true}),"storage"=>serde_json::json!({"volume":"NVMe · test UI","synthetic_test_only":true,
+            "disks":[{"name":"nvme0n1","bus":"nvme","model":"SSD NVMe fictif","rotational":false,"ceiling_gbps":7.876,"degraded":false,
+                "link":{"generation":4,"lanes":4,"max_generation":4,"max_lanes":4},
+                "sensor":{"limit_celsius":82.0,"limit_source":"seuil d’avertissement du fabricant"}}],
+            "thermal":{"limit_celsius":82.0,"samples":(0..24).map(|i|{let t=i as f64*0.25;[t,41.+t*2.6-(t*1.7).sin()]}).collect::<Vec<_>>()}}),_=>serde_json::json!({"synthetic_test_only":true})};
         Category{id:id.into(),state:if selected.is_empty(){State::Unavailable}else{State::Executed},elapsed_seconds:1.,metrics:selected,raw,notes:vec!["Données synthétiques, validation visuelle uniquement".into()]}
     }).collect::<Vec<_>>();
     let metrics = categories.iter().flat_map(|c| c.metrics.clone()).collect();

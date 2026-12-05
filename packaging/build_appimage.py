@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--binary-dir', type=Path)
     parser.add_argument('--appdir-only', action='store_true')
     parser.add_argument('--output', type=Path, help='New output AppImage; existing files are preserved')
+    parser.add_argument('--font-dir', type=Path, default=Path('/usr/share/fonts/opentype/inter'), help='Inter OTF files (Debian fonts-inter), bundled with their OFL notice')
     args = parser.parse_args()
     output_target=(args.output or ROOT/'dist/GameShift-x86_64.AppImage').resolve()
     if not args.appdir_only and output_target.exists():
@@ -60,7 +61,7 @@ def main():
     if os.uname().machine != 'x86_64':
         parser.error('Cette recette est actuellement x86_64 uniquement.')
     if not args.skip_build:
-        run(['cargo', 'build', '--release', '-p', 'gameshift-gui', '-p', 'gameshift-control', '-p', 'gameshift-profiles', '--offline', '--locked'], cwd=ROOT)
+        run(['cargo', 'build', '--release', '-p', 'gameshift-gui', '-p', 'gameshift-control', '-p', 'gameshift-profiles', '-p', 'gameshift-layer', '--offline', '--locked'], cwd=ROOT)
     work_root = ROOT / 'target/appimage-build'
     work_root.mkdir(parents=True, exist_ok=True)
     # Preserve previous assembly directories and all existing artifacts.
@@ -75,6 +76,11 @@ def main():
         binaries += [binary_dir/'aurelia-host-bench', binary_dir/'gameshift-system-bench']
     for executable in binaries:
         shutil.copy2(executable, bindir/executable.name)
+    # Vulkan layer: loaded inside games, so it is not linked against bundled libraries;
+    # GameShift copies it to the user's data directory when « Statistiques de jeu » is on.
+    layer_dir = libdir/'gameshift'
+    layer_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(binary_dir/'libgameshift_layer.so', layer_dir/'libgameshift_layer.so')
     control_share=share/'gameshift-control'
     shutil.copytree(ROOT/'packaging/control',control_share)
     # Driver dependencies and C/C++ runtime come from the same host as its Mesa.
@@ -145,6 +151,18 @@ def main():
         shutil.copy2(ROOT/name, docs/name)
     shutil.copy2(ROOT/'packaging/README.md', docs/'APPIMAGE.md')
     shutil.copy2(ROOT/'LICENSE', docs/'LICENSE')
+    # Interface font (Inter, OFL-1.1) loaded by the GUI from usr/share/gameshift/fonts.
+    fonts=share/'gameshift/fonts'; fonts.mkdir(parents=True)
+    for weight in ['Regular','Medium','SemiBold','Bold','ExtraBold']:
+        source=args.font_dir/f'Inter-{weight}.otf'
+        if not source.is_file():
+            raise SystemExit(f'Police Inter absente : {source} (paquet fonts-inter ou --font-dir)')
+        shutil.copy2(source, fonts/source.name)
+    font_notice=args.font_dir.parents[2]/'doc/fonts-inter/copyright'
+    if not font_notice.is_file():
+        raise SystemExit(f'Notice de licence Inter absente : {font_notice}')
+    (share/'licenses/fonts-inter').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(font_notice, share/'licenses/fonts-inter/copyright')
     # Preserve upstream notices for statically linked Rust dependencies as well.
     cargo_home = Path(os.environ.get('CARGO_HOME', Path.home()/'.cargo'))
     registry_roots = list((cargo_home/'registry/src').glob('*'))
@@ -205,15 +223,16 @@ def main():
         source_modified=not provenance or any(not (ROOT/name).is_file() or hashlib.sha256((ROOT/name).read_bytes()).hexdigest()!=digest for name,digest in provenance.get('files',{}).items())
     if sdk is not None:
         sdk={'provenance_sha256':hashlib.sha256(json.dumps(sdk,sort_keys=True).encode()).hexdigest()}
+    libraries=sorted(p for p in libdir.rglob('*') if p.is_file())
     manifest={'source_commit':source_commit,'source_modified':source_modified,'tool_sha256':hashlib.sha256(tool.read_bytes()).hexdigest(), 'binary_sha256':hashlib.sha256(binary.read_bytes()).hexdigest(),
-              'bundled_libraries':sorted(p.name for p in libdir.iterdir()), 'host_baseline': 'Debian 13 x86_64; glibc >=2.41; host Vulkan/GL/Wayland/C++ runtime' if sysroot else 'Fedora 44 x86_64; glibc 2.43; host Vulkan/GL/Wayland drivers',
+              'bundled_libraries':[str(p.relative_to(libdir)) for p in libraries], 'host_baseline': 'Debian 13 x86_64; glibc >=2.41; host Vulkan/GL/Wayland/C++ runtime' if sysroot else 'Fedora 44 x86_64; glibc 2.43; host Vulkan/GL/Wayland drivers',
               'binaries_sha256':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in binaries},
-              'libraries_sha256':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in libdir.iterdir()},
+              'libraries_sha256':{str(p.relative_to(libdir)):hashlib.sha256(p.read_bytes()).hexdigest() for p in libraries},
               'sdk':sdk,
               'drivers_bundled':False}
     (docs/'packaging.json').write_text(json.dumps(manifest, indent=2)+'\n')
     if sysroot:
-        run(['python3', ROOT/'scripts/check-glibc-baseline.py', *bindir.iterdir(), *libdir.iterdir()], stdout=(docs/'abi-audit.json').open('w'))
+        run(['python3', ROOT/'scripts/check-glibc-baseline.py', *bindir.iterdir(), *libraries], stdout=(docs/'abi-audit.json').open('w'))
         audit=json.loads((docs/'abi-audit.json').read_text())
         for record in audit['artifacts']:record['artifact']=str(Path(record['artifact']).relative_to(appdir))
         (docs/'abi-audit.json').write_text(json.dumps(audit,indent=2)+'\n')

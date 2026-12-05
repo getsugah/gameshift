@@ -313,7 +313,7 @@ pub fn panel(active: Rc<Cell<bool>>, navigation: &gtk::Stack) -> gtk::Box {
     header.set_selection_mode(gtk::SelectionMode::None);
     header.set_max_children_per_line(2);
     header.set_column_spacing(12);
-    let profile = gtk::DropDown::from_strings(&["Complet (recommandé)", "CPU avancé", "GPU Vulkan", "Outils et informations"]);
+    let profile = gtk::DropDown::from_strings(&["Profil : Complet (recommandé)", "Profil : CPU avancé", "Profil : GPU Vulkan", "Outils et informations"]);
     let navigation = navigation.downgrade();
     profile.connect_selected_notify(move |profile| {
         if let Some(navigation) = navigation.upgrade() {
@@ -335,11 +335,7 @@ pub fn panel(active: Rc<Cell<bool>>, navigation: &gtk::Stack) -> gtk::Box {
     subtitle.set_max_width_chars(50);
     let full_header=crate::aurelia_dashboard::header(&title_row,&header);
     full_header.add_css_class("gs-aurelia-header");panel.prepend(&full_header);
-    let conditions=gtk::Button::from_icon_name("emblem-system-symbolic");
-    conditions.set_tooltip_text(Some("Conditions du benchmark et configuration déclarée"));
-    let weak_spaces=spaces.downgrade();conditions.connect_clicked(move |_|{if let Some(spaces)=weak_spaces.upgrade(){spaces.set_visible_child_name("launch");}});
-    header.insert(&conditions,-1);
-    header.set_max_children_per_line(3);
+    // Conditions remain reachable from the Protocoles / Configuration rail entries.
     tracking.append(&cancel_button);
     tracking.append(&crate::benchmark_dashboard::telemetry(active.clone()));
     let progress = gtk::ProgressBar::new();

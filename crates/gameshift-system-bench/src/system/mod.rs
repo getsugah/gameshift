@@ -8,6 +8,7 @@ pub mod ram;
 pub mod reporting;
 pub mod scoring;
 pub mod storage;
+pub mod storage_device;
 pub const PROTOCOL: &str = "aurelia-system-v2";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

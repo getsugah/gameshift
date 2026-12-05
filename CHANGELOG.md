@@ -1,5 +1,32 @@
 # Journal des changements
 
+## 2026-12-05 — Jeux : statistiques de partie (alpha.3)
+
+- Layer Vulkan implicite `VK_LAYER_GAMESHIFT_stats` (jeux Vulkan 64 bits natifs, DXVK, VKD3D-Proton) : mesure l’intervalle entre les présentations sans modifier le rendu ; installé dans le dossier utilisateur sans droits administrateur, embarqué dans l’AppImage, désactivable par `GAMESHIFT_LAYER_DISABLE=1` ou l’interrupteur « Statistiques de jeu » des Réglages.
+- Sessions : FPS moyen, 1 % et 0,1 % low, temps d’image, courbe ; parties de moins de 60 s supprimées ; exclusion par jeu ; noms et jaquettes de la bibliothèque Steam.
+- Onglet Jeux et carte « Dernier jeu » à l’accueil (remplace « Dernier benchmark » et « Score global », score Aurelia déplacé dans la carte Aurelia).
+- En direct : session écrite toutes les 2 s, « ● En direct » et FPS actuels ; chiffres à chasse fixe pour que les cases ne bougent pas quand les valeurs changent.
+
+## 2026-12-05 — Alpha 0.5.0-alpha.3
+
+- Accueil : les tuiles Silence, Équilibré, Gaming et Performance appliquent un profil intégré sans ouvrir l’onglet Profils. Chaque préréglage est calculé à partir des capacités exposées par le pilote (profil de charge, limite de puissance, niveau DPM) et n’utilise aucun réglage avancé ; un profil enregistré du même nom pour ce GPU reste prioritaire.
+- Accueil, carte « Moteurs GPU » : grande valeur et unité séparées, une couleur par moteur, graphiques compacts (grille allégée, échelle arrondie, une seule graduation, sans points sur chaque échantillon), moteurs inactifs atténués. Affichage en % pour les 4 moteurs : VCN reste le % matériel, 3D / Compute / Encodage sont une estimation (1 000 ms/s = 100 %, plafonnée à 100 %), relevé brut en ms/s dans l’infobulle ; la télémétrie n’est pas modifiée. Les autres graphiques sont inchangés. Captures avant/après de démonstration (données synthétiques) dans `design/validation/moteurs-gpu-20261205`.
+- Version incrémentée pour permettre la mise à jour des agents déjà installés.
+
+## 2026-11-24 — Interface d’après les maquettes (test, non publiée)
+
+- En-tête unique : navigation Accueil, Performances, Benchmarks, Profils, Jeux (à venir), Réglages ; boutons de fenêtre intégrés ; police Inter (OFL) embarquée.
+- Accueil : cartes CPU/GPU avec badges texte, profil actif et préréglages, charges et températures, réglages GPU rapides appliqués seulement avec « Appliquer », cartes Aurelia et bandeau mémoire/stockage/activité GPU.
+- Benchmarks : barème d’affichage ABP v1 (10 000 points = machine de référence, proportionnel), calculé à l’affichage sans modifier les sessions enregistrées ; référence stockage provisoire.
+- Résultats par test en unités physiques et pourcentage de la référence, ligne cache (latence), radar à cinq axes.
+- Interface adaptative : grilles de l’accueil sur 3, 2 ou 1 colonnes et en-tête compact pour les fenêtres réduites.
+- Stockage : débits affichés en Go/s ; interface du disque relevée en lecture seule (NVMe : génération et voies PCIe, SATA : vitesse du lien), plafond théorique, part du plafond atteinte et alerte de lien dégradé.
+- Stockage : température du disque relevée pendant le test (graphique) et arrêt de sécurité au seuil d’avertissement du fabricant, ou 70 °C sans seuil exposé. Mesures et protocole inchangés.
+- Réglages GPU rapides : ligne « Ventilation (fixe) » à la place de la limite de puissance (vitesse fixe appliquée en courbe plate, plancher 30 %, uniquement avec « Appliquer ») ; la puissance reste dans l’accès complet.
+- Réglages GPU rapides : mode « Manuel » dans la ligne ventilateur (active le curseur de vitesse fixe, sans renvoyer vers Performances) ; une courbe plate est reconnue comme manuelle ; le message après « Appliquer » n’élargit plus la carte (2 lignes, texte complet en infobulle).
+- Accueil : carte « Moteurs GPU » (3D/GFX, Compute, Encodage, VCN) sous les graphiques de charge.
+- Comparaison rapide : « Référence incompatible » ou « Incomparable » au lieu d’un tiret quand la référence choisie ne peut pas être comparée.
+
 ## 2026-11-14 — Distribution alpha.2 actualisée
 
 - Accueil adaptatif, navigation par espaces et présentation Aurelia harmonisée avec la maquette ; cartes des résultats et accents matériels.
