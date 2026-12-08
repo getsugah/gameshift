@@ -175,6 +175,12 @@ fn session(mut stream: UnixStream) -> Result<()> {
                         };
                         execute(&mut tracked, &fresh)?;
                     }
+                    // A software fan curve follows the temperature, including during benchmarks.
+                    let mut tracked = Tracked {
+                        inner: &mut current.io,
+                        touched: &mut current.touched,
+                    };
+                    software_fan_tick(&mut tracked, &current.recovery.prepared.request)?;
                     Ok(())
                 })();
                 if let Err(error) = check {
@@ -235,7 +241,7 @@ fn session(mut stream: UnixStream) -> Result<()> {
                         if let Some(identity) = identity {
                             let catalog = Catalog::discover(&identity.pci)?;
                             let mut operations = Vec::new();
-                            if catalog.curve.is_some() {
+                            if catalog.curve.is_some() || catalog.hwmon_fan.is_some() {
                                 operations.push(Operation::FanAutomatic {});
                             }
                             if catalog
@@ -262,7 +268,7 @@ fn session(mut stream: UnixStream) -> Result<()> {
                                 audit(
                                     &mut automatic.journal,
                                     "driver_automatic",
-                                    json!({"fan":"PMFW automatic when exposed","dpm":"auto when exposed"}),
+                                    json!({"fan":"PMFW or hwmon automatic when exposed","dpm":"auto when exposed"}),
                                 )?;
                             }
                         }
@@ -321,6 +327,42 @@ fn session(mut stream: UnixStream) -> Result<()> {
     drop(lock);
     result
 }
+/// After an abrupt stop, a software fan curve no longer runs: give the fan back to the
+/// driver at once. The armed recovery still requires the usual full restoration.
+fn release_software_fans() {
+    let Ok(entries) = fs::read_dir("/run/gameshift-control") else {
+        return;
+    };
+    for entry in entries.flatten().take(64) {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let Ok(recovery) = read_recovery(&path) else {
+            continue;
+        };
+        let prepared = &recovery.prepared;
+        if !recovery.armed
+            || !prepared
+                .request
+                .operations
+                .iter()
+                .any(|o| matches!(o, Operation::FanSoftware { .. }))
+        {
+            continue;
+        }
+        if let (Ok(mut io), Some(fan)) = (
+            Sysfs::open(&prepared.before.identity.pci),
+            prepared.before.hwmon_fan.as_ref(),
+        ) {
+            if io.identity().ok().as_ref() == Some(&prepared.before.identity) {
+                if let Err(error) = io.write(&fan.enable_path(), "2\n") {
+                    eprintln!("Ventilation non rendue au pilote : {error}");
+                }
+            }
+        }
+    }
+}
 fn canonical_pci_for_lock(pci: &str) -> Result<String> {
     // Opening a real GPU also canonicalizes and validates its PCI identity.
     Ok(Sysfs::open(pci)?.identity()?.pci)
@@ -339,6 +381,7 @@ pub fn run() -> Result<()> {
         return Err("Activer gameshift-control.socket via systemd".into());
     }
     super::install::owner()?;
+    release_software_fans();
     unsafe {
         libc::signal(
             libc::SIGTERM,

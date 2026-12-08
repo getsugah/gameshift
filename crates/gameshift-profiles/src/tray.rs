@@ -64,7 +64,7 @@ fn title(s: &Status) -> String {
         .unwrap_or(if s.error.is_some() {
             "État à vérifier"
         } else {
-            "Pilote automatique"
+            "Réglages d’origine"
         });
     format!(
         "GameShift · {active}{}",
@@ -77,10 +77,14 @@ fn entries(s: &Status) -> Vec<(i32, Props)> {
         (
             2,
             props(
-                "Automatique",
+                "Selon le jeu lancé",
                 true,
                 Some(matches!(s.config.mode, Mode::Automatic {})),
             ),
+        ),
+        (
+            6,
+            props("Réglages d’origine", true, Some(matches!(s.config.mode, Mode::Driver {}))),
         ),
     ];
     for (i, p) in s.config.profiles.iter().enumerate() {
@@ -178,6 +182,7 @@ fn event(state: &Arc<Mutex<Status>>, id: i32) {
     let snapshot = state.lock().unwrap().clone();
     let command = match id {
         2 => Some(json!({"command":"automatic"})),
+        6 => Some(json!({"command":"driver_automatic"})),
         3 => {
             let _ = gui(&snapshot, false);
             None

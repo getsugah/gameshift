@@ -93,6 +93,11 @@ impl Sysfs {
         {
             return true;
         }
+        if let Ok(Some(directory)) = self.hwmon() {
+            if path == format!("{directory}/pwm1") || path == format!("{directory}/pwm1_enable") {
+                return true;
+            }
+        }
         self.power_paths()
             .is_ok_and(|paths| paths.iter().any(|(_, candidate)| candidate == path))
     }
@@ -134,6 +139,33 @@ impl DeviceIo for Sysfs {
             return Err("Écriture sysfs incomplète".into());
         }
         Ok(())
+    }
+    fn hwmon(&self) -> Result<Option<String>> {
+        let entries = match fs::read_dir(self.base.join("hwmon")) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut found = None;
+        for entry in entries.take(128) {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if text(&entry.path().join("name")).ok().as_deref() != Some("amdgpu") {
+                continue;
+            }
+            let canonical = fs::canonicalize(entry.path()).map_err(|e| e.to_string())?;
+            if !canonical.starts_with(&self.base) {
+                return Err("hwmon hors du périphérique PCI".into());
+            }
+            if found.is_some() {
+                return Err("Plusieurs hwmon amdgpu : ventilation ambiguë".into());
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.starts_with("hwmon") || name[5..].parse::<u32>().is_err() {
+                return Err("Nom hwmon inattendu".into());
+            }
+            found = Some(format!("hwmon/{name}"));
+        }
+        Ok(found)
     }
     fn power_paths(&self) -> Result<Vec<(u32, String)>> {
         let mut paths = Vec::new();

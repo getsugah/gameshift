@@ -14,7 +14,7 @@ Son moteur de benchmark, **Aurelia**, permet de mesurer les performances et de
 comparer les résultats. Des profils permettent également de gérer les réglages
 pris en charge par les cartes AMD Radeon.
 
-Version actuelle : **0.5.0-alpha.3**, édition du 5 décembre 2026, expérimentale.
+Version actuelle : **0.5.0-alpha.5**, édition du 8 décembre 2026, expérimentale.
 
 ## Fonctionnalités
 
@@ -28,6 +28,9 @@ Version actuelle : **0.5.0-alpha.3**, édition du 5 décembre 2026, expérimenta
   Vulkan 64 bits (natifs, DXVK, VKD3D-Proton), en direct pendant la partie puis
   dans l’historique de l’onglet Jeux. Layer Vulkan facultatif, sans modification
   du rendu, activé depuis les Réglages sans droits administrateur.
+- **Ventilation GPU** : cinq modes en clair (Automatique, Silencieux, Équilibré,
+  Frais, Vitesse fixe) depuis l'accueil, courbe personnalisée dans Performances.
+  Cartes RX 6000 et antérieures pilotées par `pwm1`.
 - **Profils Radeon** : enregistrement des réglages, association à des applications
   et sélection depuis l’icône de notification.
 - **Quitter GameShift** : fermeture de la fenêtre et arrêt de l’agent depuis
@@ -37,13 +40,13 @@ Les mesures restent locales. Aucun compte ni envoi automatique de données.
 
 ## Téléchargement et lancement
 
-Télécharger l’[AppImage x86_64 et son SHA-256](https://github.com/getsugah/gameshift/releases/tag/v0.5.0-alpha.3-20261205), puis
+Télécharger l’[AppImage x86_64 et son SHA-256](https://github.com/getsugah/gameshift/releases/tag/v0.5.0-alpha.5-20261208), puis
 exécuter ces commandes dans le dossier de téléchargement :
 
 ```sh
-sha256sum -c GameShift-0.5.0-alpha.3-20261205-x86_64.AppImage.sha256
-chmod +x GameShift-0.5.0-alpha.3-20261205-x86_64.AppImage
-./GameShift-0.5.0-alpha.3-20261205-x86_64.AppImage
+sha256sum -c GameShift-0.5.0-alpha.5-20261208-x86_64.AppImage.sha256
+chmod +x GameShift-0.5.0-alpha.5-20261208-x86_64.AppImage
+./GameShift-0.5.0-alpha.5-20261208-x86_64.AppImage
 ```
 
 L’AppImage nécessite **glibc ≥ 2.41**, des pilotes graphiques fonctionnels et

@@ -7,6 +7,7 @@ struct Fake {
     pending: BTreeMap<String, String>,
     writes: Vec<(String, String)>,
     fail_commit: bool,
+    commits: usize,
 }
 fn identity() -> Identity {
     Identity {
@@ -55,6 +56,7 @@ impl Fake {
             pending: BTreeMap::new(),
             writes: vec![],
             fail_commit: false,
+            commits: 0,
         }
     }
     fn request(&self, operations: Vec<Operation>) -> Request {
@@ -77,6 +79,9 @@ impl DeviceIo for Fake {
     fn power_paths(&self) -> Result<Vec<(u32, String)>> {
         Ok(vec![(1, "hwmon/hwmon73/power1_cap".into())])
     }
+    fn hwmon(&self) -> Result<Option<String>> {
+        Ok(Some("hwmon/hwmon73".into()))
+    }
     fn write(&mut self, path: &str, command: &str) -> Result<()> {
         self.writes.push((path.into(), command.into()));
         let command = command.trim();
@@ -85,9 +90,12 @@ impl DeviceIo for Fake {
                 self.fail_commit = false;
                 return Err("Refus simulé du pilote".into());
             }
-            if let Some(value) = self.pending.remove(path) {
-                self.files.insert(path.into(), value);
+            // Like amdgpu: one commit uploads the whole OverDrive table.
+            let _ = path;
+            for (staged, value) in std::mem::take(&mut self.pending) {
+                self.files.insert(staged, value);
             }
+            self.commits += 1;
             return Ok(());
         }
         if path.starts_with("gpu_od/fan_ctrl/") {
@@ -440,4 +448,106 @@ fn sparse_clock_profiles_do_not_restore_unconfigured_bounds() {
     assert!(restore(&mut io, &prepared).is_empty());
     assert!(io.writes.iter().any(|(_, v)| v == "s 0 500\n"));
     assert!(!io.writes.iter().any(|(_, v)| v.starts_with("s 1 ")));
+}
+
+/// RX 6000-like device: no firmware curve, classic `pwm1` control.
+fn hwmon_card() -> Fake {
+    let mut fake = Fake::new();
+    fake.files.remove("gpu_od/fan_ctrl/fan_curve");
+    for setting in FanSetting::ALL {
+        fake.files.remove(&setting.path());
+    }
+    for (name, value) in [
+        ("pwm1_enable", "2"),
+        ("pwm1", "80"),
+        ("pwm1_max", "255"),
+        ("temp1_label", "edge"),
+        ("temp1_input", "50000"),
+        ("temp2_label", "junction"),
+        ("temp2_input", "70000"),
+    ] {
+        fake.files.insert(format!("hwmon/hwmon73/{name}"), value.into());
+    }
+    fake
+}
+#[test]
+fn software_curve_interpolates_and_forces_full_speed_when_hot() {
+    let points = vec![
+        Point { temperature: 50, pwm_percent: 30 },
+        Point { temperature: 80, pwm_percent: 90 },
+    ];
+    assert_eq!(software_fan_percent(&points, 20), 30);
+    assert_eq!(software_fan_percent(&points, 65), 60);
+    assert_eq!(software_fan_percent(&points, 90), 90);
+    assert_eq!(software_fan_percent(&points, SOFTWARE_FAN_SAFETY_CELSIUS), 100);
+    assert!(validate_software_curve(&[]).is_err());
+    assert!(validate_software_curve(&[Point { temperature: 50, pwm_percent: 101 }]).is_err());
+    assert!(validate_software_curve(&points.iter().rev().cloned().collect::<Vec<_>>()).is_err());
+}
+#[test]
+fn hwmon_card_follows_software_curve_and_returns_to_driver() {
+    let mut fake = hwmon_card();
+    let catalog = Catalog::read(&fake).unwrap();
+    assert!(catalog.curve.is_none());
+    let fan = catalog.hwmon_fan.clone().unwrap();
+    assert_eq!(fan.temperature_input, "hwmon/hwmon73/temp2_input");
+    assert_eq!((fan.mode, fan.manual_pwm), (2, None));
+    let fixed = vec![Point { temperature: 0, pwm_percent: 60 }];
+    let prepared = prepare(&fake, fake.request(vec![Operation::FanSoftware { points: fixed }])).unwrap();
+    execute(&mut fake, &prepared).unwrap();
+    assert_eq!(fake.files["hwmon/hwmon73/pwm1_enable"], "1");
+    assert_eq!(fake.files["hwmon/hwmon73/pwm1"], "153");
+    verify_applied(&fake, &prepared.request).unwrap();
+    // A curve follows the junction temperature on each tick.
+    let curve = vec![
+        Point { temperature: 40, pwm_percent: 20 },
+        Point { temperature: 90, pwm_percent: 100 },
+    ];
+    let request = fake.request(vec![Operation::FanSoftware { points: curve }]);
+    fake.files.insert("hwmon/hwmon73/temp2_input".into(), "96000".into());
+    software_fan_tick(&mut fake, &request).unwrap();
+    assert_eq!(fake.files["hwmon/hwmon73/pwm1"], "255");
+    assert!(restore(&mut fake, &prepared).is_empty());
+    assert_eq!(fake.files["hwmon/hwmon73/pwm1_enable"], "2");
+    // Automatic is now meaningful on these cards too.
+    let automatic = prepare(&fake, fake.request(vec![Operation::FanAutomatic {}])).unwrap();
+    execute(&mut fake, &automatic).unwrap();
+    assert_eq!(fake.files["hwmon/hwmon73/pwm1_enable"], "2");
+}
+#[test]
+fn software_curve_is_refused_when_a_firmware_curve_exists() {
+    let fake = Fake::new();
+    let request = fake.request(vec![Operation::FanSoftware {
+        points: vec![Point { temperature: 0, pwm_percent: 50 }],
+    }]);
+    assert!(prepare(&fake, request).is_err());
+}
+#[test]
+fn lost_manual_mode_is_reported_by_the_tick() {
+    let mut fake = hwmon_card();
+    let request = fake.request(vec![Operation::FanSoftware {
+        points: vec![Point { temperature: 0, pwm_percent: 50 }],
+    }]);
+    assert!(software_fan_tick(&mut fake, &request).is_err());
+}
+
+#[test]
+fn fan_curve_and_zero_rpm_reach_the_firmware_in_one_commit() {
+    let mut fake = Fake::new();
+    fake.files.insert(
+        FanSetting::ZeroRpm.path(),
+        "FAN_ZERO_RPM_ENABLE:\n1\nOD_RANGE:\nZERO_RPM_ENABLE: 0 1".into(),
+    );
+    let flat: Vec<Point> = [30, 60, 95].iter().map(|&t| Point { temperature: t, pwm_percent: 70 }).collect();
+    let request = fake.request(vec![
+        Operation::FanCurve { points: flat.clone() },
+        Operation::Scalar { target: ScalarTarget::Fan { setting: FanSetting::ZeroRpm }, value: 0 },
+    ]);
+    let prepared = prepare(&fake, request).unwrap();
+    execute(&mut fake, &prepared).unwrap();
+    // A separate commit per setting let the last one (Zero RPM) drop the curve on RX 7000.
+    assert_eq!(fake.commits, 1);
+    let catalog = Catalog::read(&fake).unwrap();
+    assert_eq!(catalog.curve.as_ref().unwrap().points, flat);
+    assert_eq!(catalog.scalar(ScalarTarget::Fan { setting: FanSetting::ZeroRpm }).unwrap().current, 0);
 }

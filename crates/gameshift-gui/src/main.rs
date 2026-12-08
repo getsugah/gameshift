@@ -27,7 +27,9 @@ mod live_cpu;
 mod live_gpu;
 mod live_settings;
 mod home_sensors;
-mod home_fan;
+mod fan_card;
+#[cfg(test)]
+mod capture_util;
 #[cfg(test)]
 mod sensor_discovery_tests;
 mod overview;

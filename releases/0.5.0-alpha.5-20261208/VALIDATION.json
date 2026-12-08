@@ -1,0 +1,23 @@
+{
+  "version": "0.5.0-alpha.5",
+  "distribution": "20261208",
+  "rust_tests_passed": 223,
+  "rust_tests_ignored": 12,
+  "intermittent_test": "system_lab cancellation test failed once on process-exit timing, then passed on a full rerun and 5 isolated reruns",
+  "private_path_and_token_scan": "passed",
+  "artifact_checksums": "passed",
+  "glibc_baseline": "2.41, 101 artifacts within baseline",
+  "native_library_inventory": "95 Debian libraries, identical to the 20261205 edition",
+  "read_only_smoke_checks": [
+    "--diagnose-json",
+    "--controls-json",
+    "--community-diagnostic-json",
+    "--system-bench --plan",
+    "--profiles --version"
+  ],
+  "historical_aurelia_sources": "8 unchanged",
+  "fan_control_checked": "RX 7800 XT, kernels 7.2.13 and 7.3.3: fixed 70 % reached 2750 rpm within 3 s; target temperature ramp observed",
+  "hardware_validated": false,
+  "graphical_tests_run": false,
+  "git_history_exported": false
+}

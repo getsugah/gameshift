@@ -43,6 +43,19 @@ const BUILTIN_EXCLUSIONS: [&str; 9] = [
     "vulkaninfo",
 ];
 
+/// Path fragments of game installations: Steam libraries, launchers' default folders.
+const GAME_FOLDERS: [&str; 9] = [
+    "/steamapps/",
+    "/games/",
+    "/lutris/",
+    "/heroic/",
+    "/itch/",
+    "/gog games/",
+    "/.var/app/com.valvesoftware.steam/",
+    "/bottles/",
+    "/wineprefix",
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Game {
     /// Process executable (`/proc/self/exe`), e.g. a Wine preloader under Proton.
@@ -87,6 +100,15 @@ impl Game {
             .or_else(|| name.strip_suffix(".EXE"))
             .unwrap_or(name)
             .to_owned()
+    }
+    /// Started by Steam, run through Proton/Wine, or installed in a games folder.
+    /// Desktop applications that merely use Vulkan (file manager, browser…) are not.
+    pub fn looks_like_game(&self) -> bool {
+        if self.steam_app_id.is_some() || self.windows {
+            return true;
+        }
+        let path = self.executable.to_ascii_lowercase();
+        GAME_FOLDERS.iter().any(|folder| path.contains(folder))
     }
     pub fn builtin_excluded(&self) -> bool {
         let base = basename(&self.executable).to_ascii_lowercase();
@@ -230,11 +252,31 @@ pub fn load_sessions(dir: &Path) -> Vec<Session> {
     out
 }
 
-/// Games excluded by the user (keys from [`Game::key`]).
+/// Games excluded or added by the user (keys from [`Game::key`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Preferences {
     #[serde(default)]
     pub excluded: Vec<String>,
+    /// Programs not detected as games but recorded anyway (native games elsewhere).
+    #[serde(default)]
+    pub included: Vec<String>,
+}
+impl Preferences {
+    /// A game for GameShift: detected as one, or added by the user.
+    pub fn is_game(&self, game: &Game) -> bool {
+        game.looks_like_game() || self.included.contains(&game.key())
+    }
+    /// Whether the layer records this program from now on.
+    pub fn records(&self, game: &Game) -> bool {
+        !game.executable.is_empty()
+            && !game.builtin_excluded()
+            && !self.excluded.contains(&game.key())
+            && self.is_game(game)
+    }
+}
+/// Key of a native program from its executable path, as the layer computes it.
+pub fn program_key(executable: &str) -> String {
+    Game::identify(executable, &[], None).key()
 }
 pub fn preferences_path() -> Option<PathBuf> {
     config_home().map(|d| d.join("gameshift/games.json"))
@@ -279,6 +321,26 @@ mod tests {
         assert!(Game::identify("/tmp/.mount_x/usr/bin/gameshift-gui", &[], None).builtin_excluded());
         assert!(Game::identify("/usr/lib/firefox/firefox", &[], None).builtin_excluded());
         assert!(!Game::identify("/usr/bin/vkcube", &[], None).builtin_excluded());
+    }
+    #[test]
+    fn only_games_are_recorded() {
+        let preferences = Preferences::default();
+        let desktop = Game::identify("/usr/bin/nautilus", &[], None);
+        assert!(!preferences.records(&desktop));
+        let steam = Game::identify("/usr/bin/some-native-game", &[], Some(570));
+        assert!(preferences.records(&steam));
+        let proton = Game::identify("/opt/proton/files/bin/wine64-preloader", &["C:\\x\\Game.exe".into()], None);
+        assert!(preferences.records(&proton));
+        let heroic = Game::identify("/home/u/Games/Heroic/Some Game/game.x86_64", &[], None);
+        assert!(preferences.records(&heroic));
+        let elsewhere = Game::identify("/opt/mygame/mygame", &[], None);
+        assert!(!preferences.records(&elsewhere));
+        let added = Preferences { included: vec![program_key("/opt/mygame/mygame")], ..Default::default() };
+        assert!(added.records(&elsewhere));
+        let excluded = Preferences { excluded: vec![steam.key()], ..Default::default() };
+        assert!(!excluded.records(&steam));
+        // GameShift itself stays out even when launched from Steam.
+        assert!(!preferences.records(&Game::identify("/x/gameshift-gui", &[], Some(1))));
     }
     #[test]
     fn sessions_round_trip_through_atomic_files_newest_first() {

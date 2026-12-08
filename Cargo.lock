@@ -111,7 +111,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "aurelia-host-bench"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "libc",
  "serde",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-bench"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "ash",
  "ash-window",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-control"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-core",
  "libc",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-core"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -564,7 +564,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-cpu"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-core",
  "libc",
@@ -575,11 +575,11 @@ dependencies = [
 
 [[package]]
 name = "gameshift-distro"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 
 [[package]]
 name = "gameshift-games"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-gui"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-bench",
  "gameshift-control",
@@ -609,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-hardware"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-core",
  "gameshift-distro",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-layer"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "ash",
  "gameshift-games",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-profiles"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-control",
  "gio",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-system-bench"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-bench",
  "gameshift-control",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "gameshift-telemetry"
-version = "0.5.0-alpha.3"
+version = "0.5.0-alpha.5"
 dependencies = [
  "gameshift-control",
  "gameshift-core",

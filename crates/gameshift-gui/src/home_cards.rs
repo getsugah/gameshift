@@ -2,7 +2,7 @@
 //! read from the machine or a recorded Aurelia session; missing data stays « — ».
 use adw::prelude::*;
 use gameshift_control::{
-    check_request, Catalog, ClockDomain, FanRecovery, Operation, Point, Request, ScalarTarget,
+    check_request, Catalog, ClockDomain, FanRecovery, Operation, Request, ScalarTarget,
 };
 use gameshift_profiles::{Config, Mode, Profile};
 use gameshift_system_bench::system::scoring::abp;
@@ -396,7 +396,7 @@ impl ProfileCard {
         if !crate::profiles_page::pending_apply() {
             self.status.set_text(match name {
                 "Agent indisponible" => "Agent de profils indisponible",
-                "Aucun profil actif" => "Aucun profil actif · pilote automatique",
+                "Aucun profil actif" => "Aucun profil actif · réglages d’origine",
                 _ => "✓ Profil appliqué",
             });
         }
@@ -410,24 +410,6 @@ impl ProfileCard {
 
 // ---------------------------------------------------------------- réglages GPU rapides
 
-const FAN_UNKNOWN: u32 = 0;
-const FAN_AUTO: u32 = 1;
-const FAN_MANUAL: u32 = 2;
-const FAN_CUSTOM: u32 = 3;
-/// Lowest fixed fan speed offered on the home page.
-const FAN_FLOOR_PERCENT: f64 = 30.;
-/// Same temperatures as the driver curve, one speed for every point.
-fn fixed_fan_points(curve: &gameshift_control::Curve, percent: i64) -> Vec<Point> {
-    let percent = curve
-        .pwm_percent
-        .map_or(percent, |l| percent.clamp(l.minimum, l.maximum));
-    curve
-        .points
-        .iter()
-        .map(|p| Point { temperature: p.temperature, pwm_percent: percent })
-        .collect()
-}
-
 struct Slider {
     scale: gtk::Scale,
     value: gtk::Label,
@@ -437,8 +419,6 @@ struct Slider {
 }
 #[derive(Clone, Copy)]
 enum SliderKind {
-    /// Fixed fan speed, written as a flat PMFW fan curve.
-    Fan,
     Voltage(ScalarTarget),
     GpuClock,
 }
@@ -448,20 +428,14 @@ pub struct QuickGpu {
     rows: gtk::Box,
     status: gtk::Label,
     apply: gtk::Button,
-    fan_mode: gtk::DropDown,
-    fan_speed: gtk::Label,
     /// None until the first reading; then the selected PCI address, if any.
     pci: Rc<RefCell<Option<Option<String>>>>,
     catalog: Rc<RefCell<Option<Catalog>>>,
     sliders: Rc<RefCell<Vec<Slider>>>,
-    fan_updating: Rc<Cell<bool>>,
-    /// Fan mode last applied or recognised (FAN_* index).
-    fan_known: Rc<Cell<u32>>,
     max_clock: Rc<Cell<Option<i64>>>,
 }
 fn slider_text(kind: SliderKind, value: f64) -> String {
     match kind {
-        SliderKind::Fan => format!("{value:.0} %"),
         SliderKind::Voltage(_) => format!("{:+.0} mV", value).replace('-', "−"),
         SliderKind::GpuClock => format!("{} MHz", grouped(value, 0)),
     }
@@ -482,25 +456,6 @@ impl QuickGpu {
         let rows = column(6);
         rows.append(&text("Lecture des réglages AMDGPU…", "gs-dash-muted"));
         widget.append(&rows);
-        widget.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let fan = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        fan.add_css_class("gs-dash-fan-row");
-        let fan_icon = crate::overview::icon("fan-symbolic", 22);
-        fan_icon.add_css_class("gs-dash-accent");
-        fan.append(&fan_icon);
-        let fan_title = text("Courbe ventilateur", "gs-dash-row-title");
-        fan.append(&fan_title);
-        // amdgpu does not report whether its curve is automatic: start undetermined.
-        let fan_mode =
-            gtk::DropDown::from_strings(&["Non déterminé", "Automatique", "Manuel", "Courbe personnalisée…"]);
-        fan_mode.set_hexpand(true);
-        fan_mode.set_tooltip_text(Some("Automatique : le pilote gère la ventilation. Manuel : vitesse fixe réglée avec le curseur « Ventilation ». Courbe personnalisée : éditeur complet. Rien n’est envoyé sans « Appliquer »."));
-        fan.append(&fan_mode);
-        let fan_speed = text("— tr/min", "gs-dash-row-value");
-        fan_speed.set_xalign(1.);
-        fan_speed.set_width_chars(14);
-        fan.append(&fan_speed);
-        widget.append(&fan);
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let status = text("", "gs-dash-muted");
         status.set_hexpand(true);
@@ -525,80 +480,24 @@ impl QuickGpu {
             rows,
             status,
             apply,
-            fan_mode,
-            fan_speed,
             pci: Rc::new(RefCell::new(None)),
             catalog: Rc::new(RefCell::new(None)),
             sliders: Rc::new(RefCell::new(Vec::new())),
-            fan_updating: Rc::new(Cell::new(false)),
-            fan_known: Rc::new(Cell::new(FAN_UNKNOWN)),
             max_clock: Rc::new(Cell::new(None)),
         };
         let quick = this.clone();
         this.apply.connect_clicked(move |_| quick.submit());
-        let quick = this.clone();
-        let weak = stack.downgrade();
-        this.fan_mode.connect_selected_notify(move |mode| {
-            if quick.fan_updating.get() {
-                return;
-            }
-            if mode.selected() != FAN_MANUAL {
-                // Only "Manuel" keeps a pending fixed speed.
-                for slider in quick.sliders.borrow().iter() {
-                    if matches!(slider.kind, SliderKind::Fan) {
-                        slider.scale.set_value(slider.initial);
-                    }
-                }
-            }
-            quick.sync_fan_slider();
-            if mode.selected() == FAN_CUSTOM {
-                // Custom curves are edited with their points in the full editor.
-                quick.fan_updating.set(true);
-                mode.set_selected(quick.fan_known.get());
-                quick.fan_updating.set(false);
-                quick.sync_fan_slider();
-                if let Some(stack) = weak.upgrade() {
-                    stack.set_visible_child_name("Carte graphique");
-                    crate::gpu_page::show_controls();
-                }
-                return;
-            }
-            quick.refresh_apply();
-        });
         this
     }
     /// Highest GPU core clock limit of the selected device, when readable.
     pub fn max_clock(&self) -> Option<i64> {
         self.max_clock.get()
     }
-    /// The fixed-speed slider is only usable in "Manuel".
-    fn sync_fan_slider(&self) {
-        let manual = self.fan_mode.selected() == FAN_MANUAL;
-        if let Ok(sliders) = self.sliders.try_borrow() {
-            for slider in sliders.iter().filter(|s| matches!(s.kind, SliderKind::Fan)) {
-                slider.scale.set_sensitive(manual);
-            }
-        }
-    }
-    /// Fan mode chosen but not yet applied (Automatique or Manuel).
-    fn fan_pending(&self) -> bool {
-        let selected = self.fan_mode.selected();
-        [FAN_AUTO, FAN_MANUAL].contains(&selected) && selected != self.fan_known.get()
-    }
     fn refresh_apply(&self) {
         let changed = self.sliders.borrow().iter().any(|s| (s.scale.value() - s.initial).abs() >= 0.5);
-        let fan = self.fan_pending();
         self.apply.set_sensitive(
-            (changed || fan) && self.catalog.borrow().is_some() && !crate::profiles_page::pending_apply(),
+            changed && self.catalog.borrow().is_some() && !crate::profiles_page::pending_apply(),
         );
-    }
-    /// Live fan reading from the home collector.
-    pub fn update_fan(&self, rpm: Option<f64>, pwm: Option<f64>) {
-        let speed = number(rpm, 0, "tr/min");
-        self.fan_speed.set_text(&match pwm {
-            Some(p) if rpm.is_some() => format!("{speed} ({p:.0} %)"),
-            _ => speed,
-        });
     }
     /// Selected AMDGPU (PCI address); reads its capabilities once per device.
     pub fn set_gpu(&self, pci: Option<&str>) {
@@ -645,27 +544,6 @@ impl QuickGpu {
             }
         };
         let mut entries: Vec<(&str, SliderKind, f64, f64, f64, f64)> = Vec::new();
-        // Fan first: the power limit stays in the full editor.
-        let fan_curve = catalog.curve.as_ref().and_then(|curve| {
-            let limits = curve.pwm_percent?;
-            let points = &curve.points;
-            (!points.is_empty()).then(|| {
-                let mean = points.iter().map(|p| p.pwm_percent as f64).sum::<f64>() / points.len() as f64;
-                let flat = points.windows(2).all(|w| w[0].pwm_percent == w[1].pwm_percent);
-                (limits, mean.round(), flat)
-            })
-        });
-        if let Some((limits, current, _)) = fan_curve {
-            let minimum = (limits.minimum as f64).max(FAN_FLOOR_PERCENT);
-            entries.push((
-                "Ventilation (fixe)",
-                SliderKind::Fan,
-                minimum,
-                limits.maximum as f64,
-                current.clamp(minimum, limits.maximum as f64),
-                1.,
-            ));
-        }
         for scalar in &catalog.scalars {
             let Some(limits) = scalar.limits else { continue };
             match scalar.target {
@@ -696,14 +574,8 @@ impl QuickGpu {
                 );
             }
         }
-        if entries.is_empty() {
-            let message = text(
-                "Aucun réglage de ventilation, fréquence ou tension exposé par le pilote.",
-                "gs-dash-muted",
-            );
-            message.set_wrap(true);
-            self.rows.append(&message);
-        }
+        // Nothing to offer (no OverDrive): the card stays hidden instead of an empty box.
+        self.widget.set_visible(!entries.is_empty());
         let mut sliders = Vec::new();
         for (title, kind, minimum, maximum, current, factor) in entries {
             if !(maximum > minimum) {
@@ -722,16 +594,6 @@ impl QuickGpu {
             let value = text(&slider_text(kind, current), "gs-dash-row-value");
             value.set_xalign(1.);
             value.set_width_chars(10);
-            if matches!(kind, SliderKind::Fan) {
-                if fan_curve.is_some_and(|(_, _, flat)| !flat) {
-                    value.set_text("Courbe");
-                }
-                row.set_tooltip_text(Some(&format!(
-                    "Vitesse fixe du ventilateur, appliquée avec « Appliquer » sous forme de courbe plate. \
-                     Plancher {FAN_FLOOR_PERCENT:.0} % ; le firmware garde ses protections thermiques. \
-                     Choisir « Manuel » sur la ligne ventilateur pour l’activer ; « Automatique » rend la main au pilote."
-                )));
-            }
             row.append(&value);
             let label = value.clone();
             let this = self.clone();
@@ -749,14 +611,6 @@ impl QuickGpu {
             });
         }
         *self.sliders.borrow_mut() = sliders;
-        // amdgpu does not say whether its curve is automatic; a flat curve
-        // can only come from a fixed speed, so it is shown as "Manuel".
-        let known = if fan_curve.is_some_and(|(_, _, flat)| flat) { FAN_MANUAL } else { FAN_UNKNOWN };
-        self.fan_known.set(known);
-        self.fan_updating.set(true);
-        self.fan_mode.set_selected(known);
-        self.fan_updating.set(false);
-        self.sync_fan_slider();
         *self.catalog.borrow_mut() = Some(catalog);
         self.status.set_text("Les réglages ne sont envoyés qu’avec « Appliquer ».");
         self.refresh_apply();
@@ -771,12 +625,8 @@ impl QuickGpu {
         };
         let mut operations = Vec::new();
         let mut clock = None;
-        let mut fan = None;
-        let manual = self.fan_mode.selected() == FAN_MANUAL;
         for slider in self.sliders.borrow().iter() {
-            // Choosing "Manuel" applies the displayed speed even if unmoved.
-            let fan_switch = manual && self.fan_pending() && matches!(slider.kind, SliderKind::Fan);
-            if (slider.scale.value() - slider.initial).abs() < 0.5 && !fan_switch {
+            if (slider.scale.value() - slider.initial).abs() < 0.5 {
                 continue;
             }
             let value = (slider.scale.value() * slider.factor).round() as i64;
@@ -785,14 +635,7 @@ impl QuickGpu {
                     operations.push(Operation::Scalar { target, value })
                 }
                 SliderKind::GpuClock => clock = Some(value),
-                SliderKind::Fan if manual => fan = Some(value),
-                SliderKind::Fan => {}
             }
-        }
-        if let (Some(percent), Some(curve)) = (fan, catalog.curve.as_ref()) {
-            operations.push(Operation::FanCurve {
-                points: fixed_fan_points(curve, percent),
-            });
         }
         if let Some(maximum) = clock {
             operations.push(Operation::Clocks {
@@ -800,9 +643,6 @@ impl QuickGpu {
                 minimum: None,
                 maximum: Some(maximum),
             });
-        }
-        if self.fan_mode.selected() == FAN_AUTO && self.fan_pending() {
-            operations.push(Operation::FanAutomatic {});
         }
         if operations.is_empty() {
             self.status.set_text("Aucune modification à appliquer.");
@@ -851,9 +691,6 @@ impl QuickGpu {
             name: existing.map(|p| p.name).unwrap_or_else(|| "Réglages rapides".into()),
             request,
         };
-        if [FAN_AUTO, FAN_MANUAL].contains(&self.fan_mode.selected()) {
-            self.fan_known.set(self.fan_mode.selected());
-        }
         for slider in self.sliders.borrow_mut().iter_mut() {
             slider.initial = slider.scale.value();
             slider.value.set_text(&slider_text(slider.kind, slider.initial));
@@ -872,7 +709,7 @@ impl QuickGpu {
                 Ok(())
             })?;
             gameshift_profiles::wait_transition()?;
-            Ok("✓ Réglages appliqués et relus par le contrôleur · mode manuel".into())
+            Ok("✓ Réglages appliqués · profil utilisé tout le temps".into())
         });
     }
 }
@@ -1298,23 +1135,6 @@ mod tests {
     use super::*;
     use gameshift_control::{Curve, Limits};
     #[test]
-    fn fixed_fan_speed_is_a_flat_curve_accepted_by_the_driver_rules() {
-        let curve = Curve {
-            points: [(40, 20), (50, 35), (60, 50), (70, 70), (85, 100)]
-                .into_iter()
-                .map(|(temperature, pwm_percent)| Point { temperature, pwm_percent })
-                .collect(),
-            temperature: Some(Limits { minimum: 25, maximum: 100 }),
-            pwm_percent: Some(Limits { minimum: 15, maximum: 100 }),
-        };
-        let points = fixed_fan_points(&curve, 45);
-        assert_eq!(points.len(), 5);
-        assert!(points.iter().all(|p| p.pwm_percent == 45));
-        assert_eq!(points[4].temperature, 85);
-        curve.validate(&points).unwrap();
-        assert!(fixed_fan_points(&curve, 140).iter().all(|p| p.pwm_percent == 100));
-    }
-    #[test]
     fn home_tiles_have_valid_built_in_presets_within_driver_limits() {
         use gameshift_control::{Identity, Scalar, Workload};
         let catalog = Catalog {
@@ -1336,6 +1156,7 @@ mod tests {
                 limits: Some(Limits { minimum: 0, maximum: 186_000_000 }),
             }],
             curve: None,
+            hwmon_fan: None,
             performance: Some("auto".into()),
             workloads: ["BOOTUP_DEFAULT", "3D_FULL_SCREEN", "POWER_SAVING", "VIDEO", "VR", "COMPUTE", "CUSTOM"]
                 .iter()

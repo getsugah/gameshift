@@ -1,5 +1,31 @@
 # Journal des changements
 
+## 2026-12-08 — Ventilation RX 7000 : un seul envoi au firmware (alpha.5)
+
+- Contrôleur : tous les réglages OverDrive (courbe, vitesse minimale, température visée, limite acoustique, Zero RPM, fréquences, tension) sont écrits, puis validés en un seul envoi. Valider chaque réglage séparément faisait perdre les précédents sur une RX 7800 XT (noyaux 7.2 et 7.3, firmware 80.92) : le pilote ne transmet au firmware que les réglages modifiés depuis l'envoi précédent, et l'envoi du Zero RPM, arrivé en dernier, remettait la courbe, la vitesse minimale ou la température visée en automatique.
+- Version incrémentée : « Mettre à jour les contrôles GPU » installe ce contrôleur.
+
+## 2026-12-07 — Statistiques : jeux uniquement
+
+- Profils : trois modes nommés de la même façon partout (onglet, accueil, icône de notification, agent) : « Réglages d'origine » (GameShift ne change rien ; anciennement « Pilote automatique »), « Un profil, tout le temps » (anciennement « Manuel ») et « Selon le jeu lancé » (anciennement « Mode automatique »). Chaque mode s'explique en une phrase, avec l'état réel (« En ce moment : profil « Jeux » · Jeu détecté : … »). « Réessayer » n'apparaît qu'en cas d'erreur.
+- Profils : le contenu de chaque profil est décrit en clair (« Température visée 75 °C · Vitesse max 3300 tr/min »), avec « Utiliser », « Modifier » et un menu « ⋯ » (renommer, dupliquer, par défaut, exporter, supprimer). « Jeux et profils » associe un jeu déjà joué choisi dans une liste, ou un autre programme. Les priorités et le type d'exécutable ne sont plus demandés. Les préférences de démarrage s'appliquent dès qu'on les change.
+- Ventilation : la vitesse fixe et la courbe personnalisée précisent qu'elles passent la carte en ventilation manuelle, où la température visée et la vitesse max ne s'appliquent plus.
+- Ventilation : environ 12 s après « Appliquer » une vitesse fixe, la vitesse mesurée est comparée à celle demandée. Si la carte n'a pas suivi, un avertissement remplace « ✓ Appliqué ». Constaté sur une RX 7800 XT (noyau 7.3.3, firmware SMU 80.92) : courbe et vitesse minimale de l'OverDrive enregistrées par le pilote mais ignorées par le firmware, écriture de `pwm1` refusée par le noyau.
+- Ventilation (RX 7000 et plus récentes) : la vitesse fixe était refusée (« Point de courbe hors des limites du pilote »). En mode automatique, le firmware renvoie une courbe dont tous les points sont à 0 °C / 0 %, et GameShift reprenait ces températures. Les points sont désormais répartis sur la plage exposée par le pilote ; même correctif pour la courbe « Personnalisé ». L'ancienne ligne « Manuel » des réglages rapides avait le même défaut.
+- Le layer n'enregistre plus que les jeux : programmes lancés par Steam (dont les raccourcis non-Steam), jeux Windows via Proton ou Wine, exécutables installés dans un dossier de jeux (bibliothèques Steam, Lutris, Heroic, itch, Bottles, `~/Games`…). Les applications de bureau qui utilisent Vulkan (gestionnaire de fichiers, navigateur…) ne sont plus mesurées.
+- Réglages → Statistiques de jeu : « Ajouter un jeu… » pour un jeu natif installé ailleurs.
+- Les sessions déjà enregistrées pour des programmes qui ne sont pas des jeux sont masquées. Leurs fichiers restent en place.
+
+## 2026-12-06 — Ventilation GPU simplifiée (alpha.4)
+
+- Accueil : nouvelle carte « Ventilation GPU » avec cinq modes en clair : Automatique (conseillé), Silencieux, Équilibré, Frais et Vitesse fixe. Chaque mode s'explique en une phrase. Seuls les modes possibles sur la carte sont proposés, et la vitesse mesurée avant et après « Appliquer » s'affiche.
+- RX 7000 et plus récentes : Silencieux, Équilibré et Frais règlent la température cible et la limite acoustique du firmware, qui garde ses protections et le Zero RPM. Si le firmware n'expose pas ces réglages, une courbe de même forme est utilisée. La vitesse fixe désactive le Zero RPM quand il est exposé ; sinon le ventilateur restait arrêté au repos.
+- RX 6000 et antérieures (sans courbe firmware) : la ventilation devient pilotable par `pwm1`. Le contrôleur suit une courbe ou une vitesse fixe toutes les 2 s, passe à 100 % au-delà de 95 °C de junction et rend la main au pilote à l'arrêt, y compris après un arrêt brutal.
+- « Réglages GPU rapides » ne contient plus la ventilation et reste masqué quand la carte n'expose ni fréquence ni tension. L'ancienne carte ventilateur, qui n'était plus affichée, est supprimée.
+- Performances → GPU : l'onglet « Contrôle » devient « Réglages », placé juste après Surveillance. Il compte trois blocs : Ventilation (les modes de l'accueil, plus une courbe « Personnalisé » à points déplaçables), Puissance (curseur en W et une phrase d'explication) et Réglages avancés (fréquences, tension, ventilation fine, modes du pilote), replié par défaut et protégé par « J'ai compris les risques ».
+- Plus de cases « Inclure » : seuls les réglages modifiés sont envoyés, et ils sont fusionnés avec le profil en place, qui garde ses autres réglages. Les noms sont en français courant (« Vitesse max du ventilateur », « Température visée », « Arrêt au repos ») ; les fichiers du pilote sont regroupés dans « Détails techniques ». Un seul bouton « Appliquer », plus « Enregistrer comme profil… » et « Revenir aux réglages d'origine ». L'édition d'un profil depuis Profils est conservée.
+- Version incrémentée : « Mettre à jour les contrôles GPU » installe le contrôleur qui comprend ces modes.
+
 ## 2026-12-05 — Jeux : statistiques de partie (alpha.3)
 
 - Layer Vulkan implicite `VK_LAYER_GAMESHIFT_stats` (jeux Vulkan 64 bits natifs, DXVK, VKD3D-Proton) : mesure l’intervalle entre les présentations sans modifier le rendu ; installé dans le dossier utilisateur sans droits administrateur, embarqué dans l’AppImage, désactivable par `GAMESHIFT_LAYER_DISABLE=1` ou l’interrupteur « Statistiques de jeu » des Réglages.

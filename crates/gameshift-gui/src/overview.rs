@@ -1653,16 +1653,20 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     // GPU engines of the selected GPU, under the load charts.
     let engines = EnginePanel::new();
     root.append(&engines.panel);
-    let selected_engine = engines.clone();
-    let fan_widgets = crate::home_fan::Panel::new(move || selected_engine.selected());
+    let fan_card = crate::fan_card::FanCard::new(stack);
     let quick = crate::home_cards::QuickGpu::new(stack);
+    // Fan first: it is the setting beginners look for; clocks and voltage follow.
+    let gpu_column = column(16);
+    gpu_column.set_hexpand(true);
+    gpu_column.append(&fan_card.widget);
+    gpu_column.append(&quick.widget);
     let aurelia = crate::home_cards::aurelia_card(stack);
     let last_game = crate::games_page::HomeCard::new(stack);
     let results = column(16);
     results.set_hexpand(true);
     results.append(&last_game.widget);
     let lower = crate::home_cards::responsive_grid(
-        vec![quick.widget.clone().upcast(), aurelia.clone().upcast(), results.clone().upcast()],
+        vec![gpu_column.clone().upcast(), aurelia.clone().upcast(), results.clone().upcast()],
         crate::home_cards::lower_layout,
     );
     root.append(&lower);
@@ -1737,6 +1741,7 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     let home = HomeExtras {
         profile,
         quick,
+        fan: fan_card,
         temperature_chart,
         legend: (legend_cpu, legend_gpu),
         meters: (vram_meter, ram_meter, storage_meter),
@@ -1748,7 +1753,6 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
         gpu,
         engines,
         temperature_widgets,
-        fan_widgets,
         process_widgets,
         home,
         sources,
@@ -1774,6 +1778,7 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
 struct HomeExtras {
     profile: crate::home_cards::ProfileCard,
     quick: crate::home_cards::QuickGpu,
+    fan: crate::fan_card::FanCard,
     temperature_chart: crate::home_cards::TemperatureChart,
     legend: (gtk::Label, gtk::Label),
     meters: (
@@ -1790,7 +1795,6 @@ fn start_live(
     gpu: HardwareCard,
     engines: EnginePanel,
     temps: HomeTemperatures,
-    fan_widgets: crate::home_fan::Panel,
     processes: HomeProcesses,
     home: HomeExtras,
     sources: gtk::Label,
@@ -1848,7 +1852,6 @@ fn start_live(
             } else {
                 _root.remove_css_class("gs-home-compact-height");
             }
-            fan_widgets.adapt(compact);
             let chart_height = if _root.width() >= 2200 { 170 } else { 110 };
             for chart in [&cpu.chart.widget, &gpu.chart.widget] {
                 if chart.content_height() != chart_height {
@@ -1947,6 +1950,7 @@ fn start_live(
                     _ => "Capteurs AMDGPU indisponibles".into(),
                 });
                 home.quick.set_gpu(reading.gpu_id.as_deref());
+                home.fan.set_gpu(reading.gpu_id.as_deref());
                 home.profile.set_gpu(reading.gpu_id.as_deref());
                 let ram = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| memory(&t));
                 home.meters.1.set(ram.map(|r| r.0), ram.map(|r| r.1), false);
@@ -1966,13 +1970,7 @@ fn start_live(
                         temperature(&reading.gpu, &["mem", "vram"]),
                     ],
                 );
-                home.quick.update_fan(metric(&reading.gpu, Metric::FanSpeed), reading.fan_pwm);
-                fan_widgets.update(
-                    reading.gpu_id.as_ref(),
-                    reading.fan_curve,
-                    metric(&reading.gpu, Metric::FanSpeed),
-                    reading.fan_pwm,
-                );
+                home.fan.update(metric(&reading.gpu, Metric::FanSpeed), reading.fan_pwm, junction);
                 if let Some(value) = reading.processes {
                     processes.update(value);
                 }

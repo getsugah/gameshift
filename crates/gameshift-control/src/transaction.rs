@@ -87,7 +87,7 @@ fn needs_manual(operations: &[Operation]) -> bool {
 }
 fn fan_mode_changed(operations: &[Operation]) -> bool {
     operations.iter().any(|o| match o {
-        Operation::FanCurve { .. } | Operation::FanAutomatic {} => true,
+        Operation::FanCurve { .. } | Operation::FanAutomatic {} | Operation::FanSoftware { .. } => true,
         Operation::Scalar {
             target: ScalarTarget::Fan { setting },
             ..
@@ -118,12 +118,13 @@ fn validate(catalog: &Catalog, request: &Request) -> Result<()> {
     let custom = request
         .operations
         .iter()
-        .any(|o| matches!(o, Operation::FanCurve { .. }));
+        .any(|o| matches!(o, Operation::FanCurve { .. } | Operation::FanSoftware { .. }));
     let automatic=request.operations.iter().any(|o|matches!(o,Operation::FanAutomatic {})|matches!(o,Operation::Scalar{target:ScalarTarget::Fan{setting},..} if setting.changes_mode()));
     if custom && automatic {
         return Err("Courbe personnalisée et réglages acoustiques/thermiques automatiques ne doivent pas être appliqués ensemble".into());
     }
-    if fan_mode_changed(&request.operations) {
+    // Firmware-curve cards need a readable initial curve; hwmon-only cards restore pwm1_enable.
+    if fan_mode_changed(&request.operations) && (catalog.curve.is_some() || catalog.hwmon_fan.is_none()) {
         let curve = catalog
             .curve
             .as_ref()
@@ -148,9 +149,19 @@ fn validate(catalog: &Catalog, request: &Request) -> Result<()> {
                 "fan_mode".into()
             }
             Operation::FanAutomatic {} => {
-                if catalog.curve.is_none() {
-                    return Err("Courbe PMFW indisponible".into());
+                if catalog.curve.is_none() && catalog.hwmon_fan.is_none() {
+                    return Err("Ventilation non pilotable sur ce GPU".into());
                 }
+                "fan_mode".into()
+            }
+            Operation::FanSoftware { points } => {
+                if catalog.curve.is_some() {
+                    return Err("Ce GPU a une courbe firmware : utiliser la courbe PMFW".into());
+                }
+                if catalog.hwmon_fan.is_none() {
+                    return Err("Ventilation hwmon (pwm1) non exposée".into());
+                }
+                validate_software_curve(points)?;
                 "fan_mode".into()
             }
             Operation::Performance { mode } => {
@@ -211,12 +222,13 @@ fn apply_op(io: &mut impl DeviceIo, operation: &Operation) -> Result<()> {
             scalar_check(&catalog, *target, *value)?;
             let scalar = catalog.scalar(*target)?;
             match target {
-                ScalarTarget::Fan { .. } => command(io, &scalar.source, &value.to_string(), true),
+                // Staged only: one commit at the end sends the whole OverDrive table.
+                ScalarTarget::Fan { .. } => command(io, &scalar.source, &value.to_string(), false),
                 ScalarTarget::PowerCap { .. } => {
                     command(io, &scalar.source, &value.to_string(), false)
                 }
                 ScalarTarget::VoltageOffset {} => {
-                    command(io, "pp_od_clk_voltage", &format!("vo {value}"), true)
+                    command(io, "pp_od_clk_voltage", &format!("vo {value}"), false)
                 }
             }
         }
@@ -235,9 +247,21 @@ fn apply_op(io: &mut impl DeviceIo, operation: &Operation) -> Result<()> {
                     false,
                 )?;
             }
-            command(io, path, "c", false)
+            Ok(())
         }
-        Operation::FanAutomatic {} => command(io, "gpu_od/fan_ctrl/fan_curve", "r", false),
+        Operation::FanAutomatic {} => match (&catalog.curve, &catalog.hwmon_fan) {
+            (Some(_), _) => command(io, "gpu_od/fan_ctrl/fan_curve", "r", false),
+            (None, Some(fan)) => command(io, &fan.enable_path(), "2", false),
+            (None, None) => Err("Ventilation non pilotable sur ce GPU".into()),
+        },
+        Operation::FanSoftware { points } => {
+            validate_software_curve(points)?;
+            let fan = catalog.hwmon_fan.as_ref().ok_or("Ventilation hwmon disparue")?;
+            if fan.mode != 1 {
+                command(io, &fan.enable_path(), "1", false)?;
+            }
+            software_fan_write(io, fan, points)
+        }
         Operation::Performance { mode } => {
             if !PERFORMANCE_MODES.contains(&mode.as_str()) {
                 return Err("Mode DPM refusé".into());
@@ -282,9 +306,37 @@ fn apply_op(io: &mut impl DeviceIo, operation: &Operation) -> Result<()> {
             for value in commands {
                 command(io, "pp_od_clk_voltage", &value, false)?;
             }
-            command(io, "pp_od_clk_voltage", "c", false)
+            Ok(())
         }
     }
+}
+/// Settings kept in the driver's OverDrive table until a commit (`c`).
+fn overdrive(operation: &Operation) -> bool {
+    matches!(
+        operation,
+        Operation::FanCurve { .. }
+            | Operation::Clocks { .. }
+            | Operation::Scalar { target: ScalarTarget::Fan { .. } | ScalarTarget::VoltageOffset {}, .. }
+    )
+}
+/// One commit for every staged OverDrive setting. RX 7000+ drivers send the firmware
+/// only the settings edited since the previous commit: committing each setting apart
+/// made a later Zero RPM commit drop the curve, minimum speed or target temperature.
+fn commit_overdrive(io: &mut impl DeviceIo, operations: &[Operation]) -> Result<()> {
+    if !operations.iter().any(overdrive) {
+        return Ok(());
+    }
+    let fan = operations.iter().find_map(|o| match o {
+        Operation::Scalar { target: ScalarTarget::Fan { setting }, .. } => Some(setting.path()),
+        _ => None,
+    });
+    let path = ["pp_od_clk_voltage", "gpu_od/fan_ctrl/fan_curve"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain(fan)
+        .find(|path| io.read(path).is_ok())
+        .ok_or("Table OverDrive introuvable pour la validation")?;
+    command(io, &path, "c", false)
 }
 fn verify(catalog: &Catalog, operation: &Operation) -> Result<()> {
     let accepted = match operation {
@@ -292,7 +344,12 @@ fn verify(catalog: &Catalog, operation: &Operation) -> Result<()> {
         Operation::FanCurve { points } => {
             catalog.curve.as_ref().is_some_and(|c| c.points == *points)
         }
-        Operation::FanAutomatic {} => catalog.curve.is_some(), // Firmware mode has no reliable readback field; receipt states this limitation.
+        // Firmware mode has no reliable readback field; receipt states this limitation.
+        Operation::FanAutomatic {} => {
+            catalog.curve.is_some() || catalog.hwmon_fan.as_ref().is_some_and(|f| f.mode == 2)
+        }
+        // The speed itself follows the temperature; the manual mode must hold.
+        Operation::FanSoftware { .. } => catalog.hwmon_fan.as_ref().is_some_and(|f| f.mode == 1),
         Operation::Performance { mode } => catalog.performance.as_ref() == Some(mode),
         Operation::Workload { index } => catalog
             .workloads
@@ -332,6 +389,7 @@ pub fn execute(io: &mut impl DeviceIo, prepared: &Prepared) -> Result<Catalog> {
     for operation in &prepared.request.operations {
         apply_op(io, operation)?;
     }
+    commit_overdrive(io, &prepared.request.operations)?;
     let after = Catalog::read(io)?;
     for operation in &prepared.request.operations {
         verify(&after, operation)?;
@@ -357,9 +415,22 @@ pub fn restore(io: &mut impl DeviceIo, prepared: &Prepared) -> Vec<String> {
         }
     }
     let changed_fan = fan_mode_changed(&prepared.request.operations);
-    if changed_fan {
+    if changed_fan && before.curve.is_some() {
         if let Err(error) = command(io, "gpu_od/fan_ctrl/fan_curve", "r", false) {
             errors.push(error);
+        }
+    }
+    if changed_fan && before.curve.is_none() {
+        if let Some(fan) = &before.hwmon_fan {
+            // Back to the driver first; a previous manual speed is then restored as it was.
+            let result = command(io, &fan.enable_path(), "2", false).and_then(|()| match fan.manual_pwm {
+                Some(raw) if fan.mode == 1 => command(io, &fan.enable_path(), "1", false)
+                    .and_then(|()| command(io, &fan.pwm_path(), &raw.to_string(), false)),
+                _ => Ok(()),
+            });
+            if let Err(error) = result {
+                errors.push(error);
+            }
         }
     }
     let mut operations = Vec::new();
@@ -400,14 +471,19 @@ pub fn restore(io: &mut impl DeviceIo, prepared: &Prepared) -> Vec<String> {
             });
         }
     }
+    let mut applied = Vec::new();
     for operation in operations {
-        match apply_op(io, &operation)
-            .and_then(|()| Catalog::read(io))
-            .and_then(|c| verify(&c, &operation))
-        {
-            Ok(()) => (),
+        match apply_op(io, &operation) {
+            Ok(()) => applied.push(operation),
             Err(error) => errors.push(error),
         }
+    }
+    if let Err(error) = commit_overdrive(io, &applied) {
+        errors.push(error);
+    }
+    match Catalog::read(io) {
+        Ok(after) => errors.extend(applied.iter().filter_map(|o| verify(&after, o).err())),
+        Err(error) => errors.push(error),
     }
     if manual
         || prepared
@@ -427,6 +503,35 @@ pub fn restore(io: &mut impl DeviceIo, prepared: &Prepared) -> Vec<String> {
         }
     }
     errors
+}
+
+fn software_fan_write(io: &mut impl DeviceIo, fan: &HwmonFan, points: &[Point]) -> Result<()> {
+    let celsius = number(&io.read(&fan.temperature_input)?)? / 1000;
+    let raw = fan.raw(software_fan_percent(points, celsius));
+    command(io, &fan.pwm_path(), &raw.to_string(), false)
+}
+
+/// Software curve step, called periodically while a profile holds the GPU.
+/// Writes only when the target moves by about 2 % (or reaches full speed).
+pub fn software_fan_tick(io: &mut impl DeviceIo, request: &Request) -> Result<()> {
+    let Some(points) = request.operations.iter().find_map(|o| match o {
+        Operation::FanSoftware { points } => Some(points),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let catalog = Catalog::read(io)?;
+    let fan = catalog.hwmon_fan.as_ref().ok_or("Ventilation hwmon disparue")?;
+    if fan.mode != 1 {
+        return Err("Mode manuel de ventilation perdu".into());
+    }
+    let celsius = number(&io.read(&fan.temperature_input)?)? / 1000;
+    let wanted = fan.raw(software_fan_percent(points, celsius));
+    let current = number(&io.read(&fan.pwm_path())?)?;
+    if (wanted - current).abs() * 50 >= fan.pwm_maximum || wanted == fan.pwm_maximum && current != wanted {
+        command(io, &fan.pwm_path(), &wanted.to_string(), false)?;
+    }
+    Ok(())
 }
 
 /// Frontend validation for usability; the privileged helper repeats it from fresh sysfs data.

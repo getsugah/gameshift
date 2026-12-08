@@ -511,6 +511,8 @@ pub fn page(stack: &gtk::Stack, snapshot: &Snapshot) -> gtk::Box {
     explore.add_css_class("gs-gpu-action");
     let measure = gtk::Button::with_label("Mesurer avec Aurelia");
     measure.add_css_class("gs-home-aurelia");
+    // The driver laboratory stays reachable from its tab; one action is enough here.
+    explore.set_visible(false);
     actions.append(&explore);
     actions.append(&measure);
     root.append(&actions);
@@ -645,9 +647,10 @@ pub fn page(stack: &gtk::Stack, snapshot: &Snapshot) -> gtk::Box {
         .min_content_height(520)
         .child(&lab)
         .build();
-    spaces.add_titled(&exploration, Some("exploration"), "Exploration");
+    // Settings right after monitoring; the driver laboratory is for experts, last.
     let controls = crate::amd_controls::panel(selected.clone());
-    spaces.add_titled(&controls, Some("controls"), "Contrôle");
+    spaces.add_titled(&controls, Some("controls"), "Réglages");
+    spaces.add_titled(&exploration, Some("exploration"), "Exploration du pilote");
     let weak_spaces = spaces.downgrade();
     explore.connect_clicked(move |_| {
         if let Some(spaces) = weak_spaces.upgrade() {

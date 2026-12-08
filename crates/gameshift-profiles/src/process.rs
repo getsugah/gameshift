@@ -107,13 +107,13 @@ pub fn select(config: &Config, processes: &[Process]) -> Selection {
     if let Mode::Manual { profile } = &config.mode {
         return Selection {
             profile: Some(profile.clone()),
-            reason: "Sélection manuelle".into(),
+            reason: "Choisi à la main".into(),
         };
     }
     if matches!(config.mode, Mode::Driver {}) {
         return Selection {
             profile: None,
-            reason: "Pilote automatique · sélection manuelle".into(),
+            reason: "Réglages d’origine".into(),
         };
     }
     let mut candidates = config
@@ -133,22 +133,20 @@ pub fn select(config: &Config, processes: &[Process]) -> Selection {
         return Selection {
             profile: Some(rule.profile.clone()),
             reason: format!(
-                "{} · PID {} · priorité {}",
+                "Jeu détecté : {}",
                 Path::new(&process.executable)
                     .file_name()
                     .unwrap_or_default()
-                    .to_string_lossy(),
-                process.pid,
-                rule.priority
+                    .to_string_lossy()
             ),
         };
     }
     Selection {
         profile: config.default_profile.clone(),
         reason: if config.default_profile.is_some() {
-            "Profil par défaut"
+            "Aucun jeu associé en cours · profil par défaut"
         } else {
-            "Réglages du pilote · aucune règle active"
+            "Aucun jeu associé en cours · réglages d’origine"
         }
         .into(),
     }

@@ -213,6 +213,9 @@ impl DeviceIo for Tracked<'_> {
     fn power_paths(&self) -> Result<Vec<(u32, String)>> {
         self.inner.power_paths()
     }
+    fn hwmon(&self) -> Result<Option<String>> {
+        self.inner.hwmon()
+    }
     fn write(&mut self, path: &str, value: &str) -> Result<()> {
         *self.touched = true;
         self.inner.write(path, value)

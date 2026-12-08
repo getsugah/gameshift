@@ -47,7 +47,7 @@ fn process_identity() -> Game {
         .filter(|s| !s.is_empty())
         .map(|s| String::from_utf8_lossy(s).into_owned())
         .collect();
-    let steam = ["SteamAppId", "SteamGameId"]
+    let steam = ["SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"]
         .iter()
         .find_map(|name| std::env::var(name).ok()?.trim().parse::<u32>().ok());
     Game::identify(&executable, &arguments, steam)
@@ -55,9 +55,10 @@ fn process_identity() -> Game {
 impl Recorder {
     fn new() -> Self {
         let game = process_identity();
-        let excluded = game.builtin_excluded() || load_preferences().excluded.contains(&game.key());
+        // Games only: Steam, Proton/Wine, games folders, or added by the user.
+        let enabled = load_preferences().records(&game);
         Self {
-            enabled: !excluded && !game.executable.is_empty(),
+            enabled,
             game,
             pid: std::process::id(),
             dir: sessions_dir(),

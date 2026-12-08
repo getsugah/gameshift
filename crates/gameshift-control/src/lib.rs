@@ -4,7 +4,9 @@ pub use model::*;
 mod sysfs;
 pub use sysfs::{canonical_pci, Sysfs};
 mod transaction;
-pub use transaction::{check_request, execute, prepare, restore, verify_applied, Prepared};
+pub use transaction::{
+    check_request, execute, prepare, restore, software_fan_tick, verify_applied, Prepared,
+};
 #[cfg(test)]
 mod tests;
 /// Private to the control protocol; production access is always anchored to one PCI device.
@@ -13,6 +15,10 @@ pub trait DeviceIo {
     fn read(&self, path: &str) -> Result<String>;
     fn write(&mut self, path: &str, value: &str) -> Result<()>;
     fn power_paths(&self) -> Result<Vec<(u32, String)>>;
+    /// Relative amdgpu hwmon directory of this device, when there is exactly one.
+    fn hwmon(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
 }
 impl Catalog {
     pub fn discover(pci: &str) -> Result<Self> {
@@ -24,6 +30,7 @@ impl Catalog {
             identity,
             scalars: vec![],
             curve: None,
+            hwmon_fan: None,
             performance: None,
             workloads: vec![],
             clocks: vec![],
@@ -54,6 +61,9 @@ impl Catalog {
         {
             Ok(curve) => out.curve = Some(curve),
             Err(e) => out.unavailable.push(format!("Courbe PMFW : {e}")),
+        }
+        if let Ok(Some(directory)) = io.hwmon() {
+            out.hwmon_fan = read_hwmon_fan(io, directory);
         }
         if let Ok(value) = io.read("power_dpm_force_performance_level") {
             out.performance = Some(value.trim().to_owned());
@@ -113,6 +123,30 @@ impl Catalog {
             .find(|s| s.target == target)
             .ok_or("Réglage non exposé ou format non pris en charge".into())
     }
+}
+
+fn read_hwmon_fan(io: &impl DeviceIo, directory: String) -> Option<HwmonFan> {
+    let read = |name: &str| number(&io.read(&format!("{directory}/{name}")).ok()?).ok();
+    let mode = read("pwm1_enable")?;
+    let current = read("pwm1")?;
+    let pwm_maximum = read("pwm1_max").unwrap_or(255);
+    if !(1..=255).contains(&pwm_maximum) || !(0..=2).contains(&mode) {
+        return None;
+    }
+    let temperature_input = ["junction", "edge"].into_iter().find_map(|wanted| {
+        (1..=8).find_map(|index| {
+            let label = io.read(&format!("{directory}/temp{index}_label")).ok()?;
+            let input = format!("{directory}/temp{index}_input");
+            (label.trim() == wanted && io.read(&input).is_ok()).then_some(input)
+        })
+    })?;
+    Some(HwmonFan {
+        directory,
+        mode,
+        pwm_maximum,
+        manual_pwm: (mode == 1).then_some(current),
+        temperature_input,
+    })
 }
 
 /// Best-effort actual control state, collected outside measured benchmark regions.

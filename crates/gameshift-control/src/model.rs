@@ -158,6 +158,68 @@ impl Curve {
         Ok(())
     }
 }
+/// Classic hwmon fan control (`pwm1`, `pwm1_enable`) used by cards without a
+/// firmware fan curve (RX 6000 and older). GameShift then drives the speed itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HwmonFan {
+    /// Relative amdgpu hwmon directory, e.g. `hwmon/hwmon5`.
+    pub directory: String,
+    /// `pwm1_enable`: 1 manual, 2 automatic (driver), 0 full speed.
+    pub mode: i64,
+    /// Raw `pwm1` scale maximum (normally 255).
+    pub pwm_maximum: i64,
+    /// Raw `pwm1` value, only kept when the mode is manual (stable, restorable).
+    pub manual_pwm: Option<i64>,
+    /// Temperature input followed by a software curve: junction, otherwise edge.
+    pub temperature_input: String,
+}
+impl HwmonFan {
+    pub fn enable_path(&self) -> String {
+        format!("{}/pwm1_enable", self.directory)
+    }
+    pub fn pwm_path(&self) -> String {
+        format!("{}/pwm1", self.directory)
+    }
+    pub fn raw(&self, percent: i64) -> i64 {
+        (percent.clamp(0, 100) * self.pwm_maximum + 50) / 100
+    }
+}
+/// Junction temperature at or above which a software curve always runs at full speed.
+pub const SOFTWARE_FAN_SAFETY_CELSIUS: i64 = 95;
+/// Speed of a software curve at `celsius` (linear between points, flat outside).
+pub fn software_fan_percent(points: &[Point], celsius: i64) -> i64 {
+    if celsius >= SOFTWARE_FAN_SAFETY_CELSIUS {
+        return 100;
+    }
+    let Some(first) = points.first() else { return 100 };
+    if celsius <= first.temperature {
+        return first.pwm_percent;
+    }
+    for pair in points.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if celsius <= b.temperature {
+            let span = (b.temperature - a.temperature).max(1);
+            return a.pwm_percent + (b.pwm_percent - a.pwm_percent) * (celsius - a.temperature) / span;
+        }
+    }
+    points.last().map_or(100, |p| p.pwm_percent)
+}
+/// Software curves: 1–8 points, 0–110 °C, 0–100 %, both non-decreasing.
+pub fn validate_software_curve(points: &[Point]) -> Result<()> {
+    if points.is_empty() || points.len() > 8 {
+        return Err("Courbe logicielle : 1 à 8 points".into());
+    }
+    if points.iter().any(|p| !(0..=110).contains(&p.temperature) || !(0..=100).contains(&p.pwm_percent)) {
+        return Err("Courbe logicielle : 0–110 °C et 0–100 % attendus".into());
+    }
+    if points
+        .windows(2)
+        .any(|p| p[0].temperature > p[1].temperature || p[0].pwm_percent > p[1].pwm_percent)
+    {
+        return Err("Températures et vitesses doivent être non décroissantes".into());
+    }
+    Ok(())
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Scalar {
     pub target: ScalarTarget,
@@ -185,6 +247,8 @@ pub struct Catalog {
     pub identity: Identity,
     pub scalars: Vec<Scalar>,
     pub curve: Option<Curve>,
+    #[serde(default)]
+    pub hwmon_fan: Option<HwmonFan>,
     pub performance: Option<String>,
     pub workloads: Vec<Workload>,
     pub clocks: Vec<Clock>,
@@ -201,6 +265,11 @@ pub enum Operation {
         points: Vec<Point>,
     },
     FanAutomatic {},
+    /// Curve followed by the controller through `pwm1` (cards without firmware curve).
+    /// A single point is a fixed speed.
+    FanSoftware {
+        points: Vec<Point>,
+    },
     Performance {
         mode: String,
     },

@@ -44,7 +44,10 @@ impl Library {
         let mut changed = false;
         if !self.loaded || files != self.files {
             // New, finished-short or removed sessions: full reload, Steam names included.
-            self.sessions = load_sessions(&dir);
+            // Programs that are not games (older versions recorded every Vulkan app)
+            // are hidden; their files stay untouched.
+            let preferences = load_preferences();
+            self.sessions = load_sessions(&dir).into_iter().filter(|s| preferences.is_game(&s.game)).collect();
             self.files = files;
             self.steam = Some(Steam::discover());
             self.loaded = true;
@@ -71,6 +74,17 @@ impl Library {
             self.generation += 1;
         }
     }
+}
+/// Games played so far (recorded by the layer), most recent first.
+pub fn played() -> Rc<Vec<PlayedGame>> {
+    library().1
+}
+/// Reload everything at the next poll (after the user added a program).
+fn invalidate() {
+    LIBRARY.with_borrow_mut(|library| {
+        library.loaded = false;
+        library.polled = None;
+    });
 }
 /// Current games and the generation that identifies them.
 fn library() -> (u64, Rc<Vec<PlayedGame>>) {
@@ -724,6 +738,48 @@ pub fn preferences() -> adw::PreferencesGroup {
         describe(row);
     });
     group.add(&row);
+    // Only games are recorded; a native game installed elsewhere can be added by hand.
+    let added = adw::ActionRow::new();
+    added.set_title("Jeu non détecté ?");
+    added.set_subtitle_lines(0);
+    let describe = |row: &adw::ActionRow| {
+        let included = load_preferences().included;
+        let mut text = "Seuls les jeux sont enregistrés : lancés par Steam, passés par Proton/Wine ou installés dans un dossier de jeux. Ajoutez ici un jeu natif installé ailleurs.".to_owned();
+        if !included.is_empty() {
+            let names: Vec<&str> = included.iter().map(|k| k.strip_prefix("exe:").unwrap_or(k)).collect();
+            text.push_str(&format!(" Ajoutés : {}.", names.join(", ")));
+        }
+        row.set_subtitle(&text);
+    };
+    describe(&added);
+    let add = gtk::Button::with_label("Ajouter un jeu…");
+    add.set_valign(gtk::Align::Center);
+    {
+        let row = added.clone();
+        add.connect_clicked(move |button| {
+            let dialog = gtk::FileDialog::new();
+            dialog.set_title("Exécutable du jeu");
+            let parent = button.root().and_downcast::<gtk::Window>();
+            let row = row.clone();
+            dialog.open(parent.as_ref(), gtk::gio::Cancellable::NONE, move |result| {
+                let Some(path) = result.ok().and_then(|f| f.path()) else { return };
+                let key = gameshift_games::program_key(&path.to_string_lossy());
+                let mut preferences = load_preferences();
+                if !preferences.included.contains(&key) {
+                    preferences.included.push(key);
+                }
+                match save_preferences(&preferences) {
+                    Ok(()) => {
+                        invalidate();
+                        describe(&row);
+                    }
+                    Err(error) => row.set_subtitle(&format!("Échec : {error}")),
+                }
+            });
+        });
+    }
+    added.add_suffix(&add);
+    group.add(&added);
     let disable = adw::ActionRow::new();
     disable.set_title("Désactiver pour un seul jeu");
     disable.set_subtitle(&format!(
