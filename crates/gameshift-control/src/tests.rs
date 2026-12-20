@@ -551,3 +551,14 @@ fn fan_curve_and_zero_rpm_reach_the_firmware_in_one_commit() {
     assert_eq!(catalog.curve.as_ref().unwrap().points, flat);
     assert_eq!(catalog.scalar(ScalarTarget::Fan { setting: FanSetting::ZeroRpm }).unwrap().current, 0);
 }
+
+#[test]
+fn rx7000_without_overdrive_does_not_offer_pwm1() {
+    let mut fake = hwmon_card();
+    fake.files.insert("ip_discovery/die/0/MP1/0/major".into(), "13".into());
+    let catalog = Catalog::read(&fake).unwrap();
+    assert!(catalog.hwmon_fan.is_none());
+    assert!(catalog.unavailable.iter().any(|u| u == OVERDRIVE_FAN_ONLY));
+    fake.files.insert("ip_discovery/die/0/MP1/0/major".into(), "11".into());
+    assert!(Catalog::read(&fake).unwrap().hwmon_fan.is_some());
+}

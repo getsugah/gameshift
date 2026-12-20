@@ -35,6 +35,15 @@ pub(crate) const MODES: [(FanMode, &str); 5] = [
     (FanMode::Cool, "Frais"),
     (FanMode::Fixed, "Vitesse fixe"),
 ];
+/// Why the fan cannot be adjusted, in plain words, with the way out when there is one.
+pub(crate) fn unavailable_reason(catalog: &Catalog) -> &'static str {
+    if catalog.unavailable.iter().any(|u| u == gameshift_control::OVERDRIVE_FAN_ONLY) {
+        "Sur cette carte, la ventilation se règle par l’OverDrive du pilote AMD, désactivé sur ce système. \
+         GameShift peut l’activer (redémarrage nécessaire). En attendant, la carte gère seule sa ventilation."
+    } else {
+        "Le pilote de cette carte ne permet pas de régler la ventilation. La carte la gère seule."
+    }
+}
 /// Lowest fixed speed offered: below, some fans stall or stop.
 pub const FIXED_FLOOR: i64 = 30;
 pub(crate) const FIXED_DEFAULT: i64 = 50;
@@ -275,6 +284,7 @@ pub struct FanCard {
     apply: gtk::Button,
     status: gtk::Label,
     unavailable: gtk::Label,
+    overdrive: gtk::Button,
     pci: Rc<RefCell<Option<Option<String>>>>,
     catalog: Rc<RefCell<Option<Catalog>>>,
     /// Mode and fixed speed currently in force (as far as GameShift knows).
@@ -344,6 +354,11 @@ impl FanCard {
         let unavailable = crate::home_cards::text("Lecture de la ventilation…", "gs-dash-muted");
         unavailable.set_wrap(true);
         widget.append(&unavailable);
+        let overdrive = gtk::Button::with_label("Activer l’OverDrive…");
+        overdrive.add_css_class("gs-dash-apply");
+        overdrive.set_halign(gtk::Align::Start);
+        overdrive.set_visible(false);
+        widget.append(&overdrive);
         let advanced = gtk::Button::with_label("Réglages avancés →");
         advanced.add_css_class("gs-dash-link");
         advanced.set_halign(gtk::Align::End);
@@ -367,6 +382,7 @@ impl FanCard {
             apply,
             status,
             unavailable,
+            overdrive,
             pci: Rc::default(),
             catalog: Rc::default(),
             applied: Rc::new(Cell::new((FanMode::Automatic, FIXED_DEFAULT))),
@@ -393,6 +409,8 @@ impl FanCard {
         });
         let this = card.clone();
         card.apply.connect_clicked(move |_| this.submit());
+        let status = card.unavailable.clone();
+        card.overdrive.connect_clicked(move |button| crate::overdrive_ui::confirm(button, true, &status));
         card
     }
 
@@ -501,6 +519,10 @@ impl FanCard {
             Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
         });
     }
+    #[cfg(test)]
+    pub fn build_for_capture(&self, catalog: Catalog) {
+        self.build(Ok(catalog));
+    }
     fn build(&self, result: Result<Catalog, String>) {
         let catalog = match result {
             Ok(catalog) => catalog,
@@ -509,9 +531,12 @@ impl FanCard {
                 return;
             }
         };
+        self.overdrive.set_visible(false);
         if control(&catalog) == Control::None {
-            self.unavailable.set_text(
-                "Le pilote de cette carte ne permet pas de régler la ventilation. La carte la gère seule.",
+            self.unavailable.set_text(unavailable_reason(&catalog));
+            let blocked = catalog.unavailable.iter().any(|u| u == gameshift_control::OVERDRIVE_FAN_ONLY);
+            self.overdrive.set_visible(
+                blocked && gameshift_control::overdrive::state() == gameshift_control::overdrive::State::Inactive,
             );
             return;
         }

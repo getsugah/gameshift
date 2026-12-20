@@ -47,6 +47,21 @@ elle n’est pas équivalente à la base portable. Les sorties existantes sont c
 Voir [les contraintes Nix et la recette](ALPHA.md) avant un test sur un système basé sur Nix.
 Le helper impératif n’est pas installable sur NixOS via le bouton de cette alpha.
 
+## Construire un paquet Debian
+
+Sur Debian 13 amd64, après `cargo build --release --locked --workspace`, avec
+`dpkg-dev` et `lintian` :
+
+```sh
+python3 packaging/build_deb.py --binary-dir target/release --output-dir dist
+```
+
+Le paquet utilise GTK4, libadwaita et Vulkan du système (dépendances calculées
+par `dpkg-shlibdeps`) et installe l’interface, le contrôleur, l’agent, leurs
+unités systemd et la règle Polkit. Installé par paquet, GameShift autorise
+seulement le compte (`gameshift-control --enroll`) ; les mises à jour passent
+par le gestionnaire de paquets.
+
 ## Archive publique
 
 ```sh

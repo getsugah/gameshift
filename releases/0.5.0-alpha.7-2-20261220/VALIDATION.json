@@ -1,0 +1,21 @@
+{
+  "version": "0.5.0-alpha.7",
+  "distribution": "20261220",
+  "package": "gameshift 0.5.0~alpha7-2 (Debian 13 amd64)",
+  "rust_tests_passed": 226,
+  "rust_tests_ignored": 13,
+  "private_path_and_token_scan": "passed",
+  "artifact_checksums": "passed",
+  "lintian_errors": 0,
+  "read_only_smoke_checks": [
+    "--diagnose-json",
+    "--controls-json",
+    "--community-diagnostic-json"
+  ],
+  "historical_aurelia_sources": "8 unchanged",
+  "package_upgrade_checked": "0.5.0~alpha7-1 to 0.5.0~alpha7-2, Debian 13 virtual machine",
+  "cpu_power_button_checked": "displayed on a Ryzen 9 3900 with a root-only RAPL counter; service activation not rechecked",
+  "hardware_validated": false,
+  "graphical_tests_run": false,
+  "git_history_exported": false
+}

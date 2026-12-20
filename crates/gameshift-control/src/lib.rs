@@ -1,5 +1,6 @@
 //! Constrained AMDGPU business operations. The IPC never accepts paths or shell commands.
 pub mod model;
+pub mod overdrive;
 pub use model::*;
 mod sysfs;
 pub use sysfs::{canonical_pci, Sysfs};
@@ -63,7 +64,17 @@ impl Catalog {
             Err(e) => out.unavailable.push(format!("Courbe PMFW : {e}")),
         }
         if let Ok(Some(directory)) = io.hwmon() {
-            out.hwmon_fan = read_hwmon_fan(io, directory);
+            // RX 7000 and newer (SMU / MP1 13+) refuse manual pwm1 writes (EINVAL):
+            // their fan is only adjustable through OverDrive.
+            let smu_major = io
+                .read("ip_discovery/die/0/MP1/0/major")
+                .ok()
+                .and_then(|v| v.trim().parse::<u32>().ok());
+            if smu_major.is_some_and(|major| major >= 13) {
+                out.unavailable.push(OVERDRIVE_FAN_ONLY.into());
+            } else {
+                out.hwmon_fan = read_hwmon_fan(io, directory);
+            }
         }
         if let Ok(value) = io.read("power_dpm_force_performance_level") {
             out.performance = Some(value.trim().to_owned());
@@ -124,6 +135,9 @@ impl Catalog {
             .ok_or("Réglage non exposé ou format non pris en charge".into())
     }
 }
+
+/// Marker in `Catalog::unavailable`: this GPU's fan needs OverDrive (`gpu_od/fan_ctrl`).
+pub const OVERDRIVE_FAN_ONLY: &str = "Ventilation : pilotage direct pwm1 refusé par ce GPU (SMU 13+), OverDrive requis";
 
 fn read_hwmon_fan(io: &impl DeviceIo, directory: String) -> Option<HwmonFan> {
     let read = |name: &str| number(&io.read(&format!("{directory}/{name}")).ok()?).ok();

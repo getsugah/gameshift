@@ -1616,6 +1616,17 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     root.set_margin_bottom(14);
     let bin = adw::BreakpointBin::new();
     let cpu = hardware(stack, &tile(view, "Processeur"), false);
+    let power_access = gtk::Button::with_label("Configurer l’accès à la puissance CPU");
+    power_access.set_tooltip_text(Some("Ouvrir Profils pour activer le service GameShift avec Polkit"));
+    power_access.set_halign(gtk::Align::Start);
+    power_access.set_visible(false);
+    let weak_stack = stack.downgrade();
+    power_access.connect_clicked(move |_| {
+        if let Some(stack) = weak_stack.upgrade() {
+            stack.set_visible_child_name("profiles");
+        }
+    });
+    cpu.panel.append(&power_access);
     let gpu = hardware(stack, &tile(view, "Carte graphique"), true);
     let profile = crate::home_cards::ProfileCard::new(stack);
     let hardware_row = crate::home_cards::responsive_grid(
@@ -1739,6 +1750,7 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     root.append(&source_details);
     let live_state = text("● En attente", "gs-home-live-state");
     let home = HomeExtras {
+        power_access,
         profile,
         quick,
         fan: fan_card,
@@ -1776,6 +1788,7 @@ pub fn page(stack: &gtk::Stack, view: &View, last: Option<&LastReport>) -> adw::
     bin
 }
 struct HomeExtras {
+    power_access: gtk::Button,
     profile: crate::home_cards::ProfileCard,
     quick: crate::home_cards::QuickGpu,
     fan: crate::fan_card::FanCard,
@@ -1897,6 +1910,7 @@ fn start_live(
                 cpu.chart_value.set_text(&crate::home_cards::number(reading.cpu, 0, "%"));
                 cpu.stats[0].set(reading.cpu_temperature, 1, "°C");
                 let power = reading.cpu_power.as_ref();
+                home.power_access.set_visible(power.is_some_and(|p| p.helper_unavailable));
                 cpu.stats[1].set(power.and_then(|p| p.watts), 1, "W");
                 cpu.stats[1]
                     .widget

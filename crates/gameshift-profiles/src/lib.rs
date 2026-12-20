@@ -408,8 +408,64 @@ fn stage_bundle_at(source: &Path, parent: &Path) -> Result<StagedBundle> {
     Ok(staged)
 }
 pub fn current_component_version(value:&Value)->bool {value["version"]==env!("CARGO_PKG_VERSION") && value["rapl_protocol"]==1}
+/// Turn AMDGPU OverDrive on or off for the next boot (Polkit, controller only).
+pub fn set_overdrive(enable: bool) -> Result<String> {
+    component().map_err(|_| "Activer d’abord les contrôles GPU")?;
+    let out = std::process::Command::new("/usr/bin/pkexec")
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("LD_PRELOAD")
+        .env_remove("LD_AUDIT")
+        .args([
+            "--disable-internal-agent",
+            "/usr/libexec/gameshift-control",
+            if enable { "--overdrive-on" } else { "--overdrive-off" },
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
+}
+/// Installed by a .deb/.rpm: files are the package manager's, see `gameshift-control`.
+pub fn packaged() -> bool {
+    Path::new("/usr/lib/gameshift/packaged").exists()
+}
+/// An account is allowed to drive the GPU (`/etc/gameshift-control/owner` exists).
+pub fn enrolled() -> bool {
+    Path::new("/etc/gameshift-control/owner").exists()
+}
+/// Controls usable as they are: current components and an enrolled account.
+pub fn controls_ready() -> bool {
+    component().is_ok_and(|v| current_component_version(&v)) && enrolled()
+}
 pub fn activate() -> Result<()> {
-    if component().is_ok_and(|v| current_component_version(&v)) {
+    if packaged() {
+        if !component().is_ok_and(|v| current_component_version(&v)) {
+            return Err("Paquet gameshift incomplet ou d’une autre version : le réinstaller avec apt ou dnf".into());
+        }
+        if !enrolled() {
+            let out = std::process::Command::new("/usr/bin/pkexec")
+                .env_remove("LD_LIBRARY_PATH")
+                .env_remove("LD_PRELOAD")
+                .env_remove("LD_AUDIT")
+                .args(["--disable-internal-agent", "/usr/libexec/gameshift-control", "--enroll"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(format!(
+                    "Activation refusée : {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+        if Config::load()?.preferences.autostart {
+            configure_autostart(true)?;
+        }
+        return start();
+    }
+    if component().is_ok_and(|v| current_component_version(&v)) && enrolled() {
         return start();
     }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;

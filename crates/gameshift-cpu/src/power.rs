@@ -11,6 +11,7 @@ use std::{
 pub struct Reading {
     pub watts: Option<f64>,
     pub detail: String,
+    pub helper_unavailable: bool,
 }
 #[derive(Default)]
 pub struct Tracker {
@@ -101,6 +102,7 @@ impl Tracker {
         Reading {
             watts: ready.then_some(total).filter(|w| w.is_finite()),
             detail: detail.join("\n"),
+            helper_unavailable: false,
         }
     }
 }
@@ -132,8 +134,9 @@ impl Sampler {
                     self.tracker.reset();
                     self.cached = Reading {
                         watts: None,
+                        helper_unavailable: true,
                         detail: format!(
-                            "Lecture RAPL refusée. {error}. Mettre à jour/activer le composant système GameShift via Polkit, sans lancer l’application en root."
+                            "Lecture du compteur CPU refusée. {error}. Vérifiez l’activation du service GameShift dans Profils."
                         ),
                     };
                     return self.cached.clone();
@@ -184,7 +187,15 @@ fn helper() -> Result<Snapshot, String> {
     if response.len() > 65536 {
         return Err("Réponse RAPL trop volumineuse".into());
     }
-    let snapshot:Snapshot=serde_json::from_slice(&response).map_err(|_|"Helper installé incompatible avec la lecture RAPL ; utiliser Activer / mettre à jour les composants".to_owned())?;
+    let snapshot: Snapshot = serde_json::from_slice(&response).map_err(|_| {
+        #[derive(serde::Deserialize)]
+        struct Failure {
+            error: String,
+        }
+        serde_json::from_slice::<Failure>(&response)
+            .map(|failure| failure.error)
+            .unwrap_or_else(|_| "Service GameShift incompatible avec la lecture RAPL".to_owned())
+    })?;
     if snapshot.clock_id.is_empty() || snapshot.packages.len() > 64 || snapshot.errors.len() > 512 {
         return Err("Réponse RAPL invalide".into());
     }
@@ -328,6 +339,7 @@ mod tests {
         cpu.package_power = Some(Reading {
             watts: Some(34.5),
             detail: "Test".into(),
+            ..Default::default()
         });
         assert!(
             serde_json::to_value(cpu)

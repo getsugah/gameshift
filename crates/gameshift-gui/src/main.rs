@@ -28,6 +28,7 @@ mod live_gpu;
 mod live_settings;
 mod home_sensors;
 mod fan_card;
+mod overdrive_ui;
 #[cfg(test)]
 mod capture_util;
 #[cfg(test)]

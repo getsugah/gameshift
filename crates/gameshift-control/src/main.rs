@@ -429,6 +429,9 @@ fn main() {
     let result = match std::env::args().nth(1).as_deref() {
         Some("--install") => install::install(),
         Some("--uninstall") => install::uninstall(),
+        Some("--enroll") => install::enroll(),
+        Some("--overdrive-on") => install::switch(true),
+        Some("--overdrive-off") => install::switch(false),
         Some("--daemon") => manager::run(),
         _ => run(),
     };

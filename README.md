@@ -14,7 +14,8 @@ Son moteur de benchmark, **Aurelia**, permet de mesurer les performances et de
 comparer les résultats. Des profils permettent également de gérer les réglages
 pris en charge par les cartes AMD Radeon.
 
-Version actuelle : **0.5.0-alpha.5**, édition du 8 décembre 2026, expérimentale.
+Version actuelle : **0.5.0-alpha.7**, édition du 20 décembre 2026, expérimentale.
+Elle est distribuée en paquet Debian 13. L’AppImage reste en 0.5.0-alpha.5.
 
 ## Fonctionnalités
 
@@ -40,6 +41,18 @@ Les mesures restent locales. Aucun compte ni envoi automatique de données.
 
 ## Téléchargement et lancement
 
+### Debian 13 (0.5.0-alpha.7)
+
+Télécharger le [paquet amd64 et son SHA-256](https://github.com/getsugah/gameshift/releases/tag/v0.5.0-alpha.7-2-20261220), puis
+exécuter ces commandes dans le dossier de téléchargement :
+
+```sh
+sha256sum -c gameshift_0.5.0-alpha.7-2_amd64.deb.sha256
+sudo apt install ./gameshift_0.5.0-alpha.7-2_amd64.deb
+```
+
+### AppImage (0.5.0-alpha.5)
+
 Télécharger l’[AppImage x86_64 et son SHA-256](https://github.com/getsugah/gameshift/releases/tag/v0.5.0-alpha.5-20261208), puis
 exécuter ces commandes dans le dossier de téléchargement :
 
@@ -54,7 +67,8 @@ L’AppImage nécessite **glibc ≥ 2.41**, des pilotes graphiques fonctionnels 
 habituel, sans `sudo`.
 
 Le monitoring et les benchmarks fonctionnent sans le composant de contrôle Radeon.
-Les réglages AMD nécessitent son activation depuis l’application. Si une version
+Les réglages AMD nécessitent son activation depuis l’application. La puissance CPU
+aussi, lorsque le système réserve ce compteur à l’administrateur. Si une version
 précédente est déjà installée, **Mettre à jour les contrôles GPU** permet d’obtenir
 l’agent de cette version.
 

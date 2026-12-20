@@ -2,6 +2,9 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 const OWNER: &str = "/etc/gameshift-control/owner";
+/// Present when a .deb/.rpm owns the files: the package manager installs and updates
+/// them, GameShift only enrolls the account allowed to drive the GPU.
+pub const PACKAGED: &str = "/usr/lib/gameshift/packaged";
 const FILES: &[&str] = &[
     "/usr/libexec/gameshift-control",
     "/usr/libexec/gameshift-profiles",
@@ -101,6 +104,9 @@ pub fn install() -> Result<()> {
     }
     if Path::new("/etc/NIXOS").exists() {
         return Err("Sur NixOS, installer les composants via une configuration déclarative ; aucun fichier système n’a été modifié".into());
+    }
+    if Path::new(PACKAGED).exists() {
+        return Err("GameShift est installé par paquet : mettre à jour le paquet gameshift (apt ou dnf) plutôt que l’AppImage".into());
     }
     let uid = caller()?;
     let _installation = installation_lock()?;
@@ -210,6 +216,23 @@ pub fn install() -> Result<()> {
     println!("Contrôles GPU activés. Aucun profil appliqué par l’installation.");
     Ok(())
 }
+/// Package installs: record the Polkit caller as the GPU owner and start the socket.
+/// Nothing else is written; the files belong to the package.
+pub fn enroll() -> Result<()> {
+    if std::env::args().count() != 2 {
+        return Err("Paramètres d’activation inconnus".into());
+    }
+    if !Path::new(PACKAGED).exists() {
+        return Err("Activation par compte réservée à l’installation par paquet".into());
+    }
+    let uid = caller()?;
+    let _installation = installation_lock()?;
+    write_fixed(OWNER, uid.to_string().as_bytes(), 0o600)?;
+    systemctl(&["daemon-reload"])?;
+    systemctl(&["enable", "--now", "gameshift-control.socket"])?;
+    println!("Contrôles GPU activés pour ce compte. Aucun profil appliqué.");
+    Ok(())
+}
 pub fn uninstall() -> Result<()> {
     if std::env::args().count() != 2 {
         return Err("Paramètres de désinstallation inconnus".into());
@@ -218,6 +241,13 @@ pub fn uninstall() -> Result<()> {
     let _installation = installation_lock()?;
     systemctl(&["disable", "--now", "gameshift-control.socket"])?;
     systemctl(&["stop", "gameshift-control.service"])?;
+    if Path::new(PACKAGED).exists() {
+        // The package keeps its files; only this account's access is withdrawn.
+        match fs::remove_file(OWNER) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => return Ok(()),
+        }
+    }
     // Only our fixed installed files. Personal profiles and recovery/audit are preserved.
     for path in FILES.iter().copied().chain([OWNER]) {
         match fs::remove_file(path) {
@@ -258,3 +288,66 @@ mod tests {
         );
     }
 }
+
+// ------------------------------------------------------------------ OverDrive
+/// Rebuild the boot image so the option is seen when amdgpu loads from it.
+fn rebuild_boot_image() -> Result<()> {
+    let tools: [(&str, &[&str]); 3] = [
+        ("/usr/sbin/update-initramfs", &["-u", "-k", "all"]),
+        ("/usr/bin/dracut", &["--force", "--regenerate-all"]),
+        ("/usr/bin/mkinitcpio", &["-P"]),
+    ];
+    let Some((tool, args)) = tools.iter().find(|(tool, _)| Path::new(tool).exists()) else {
+        // No initramfs tool: amdgpu loads from the root file system and reads modprobe.d.
+        return Ok(());
+    };
+    let status = std::process::Command::new(tool)
+        .args(*args)
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .env("LANG", "C")
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("Régénération de l’image de démarrage refusée ({tool})"))
+    }
+}
+/// `gameshift-control --overdrive-on|--overdrive-off`, through Polkit only.
+pub fn switch(enable: bool) -> Result<()> {
+    if std::env::args().count() != 2 {
+        return Err("Paramètres OverDrive inconnus".into());
+    }
+    if Path::new("/etc/NIXOS").exists() {
+        return Err("Sur NixOS, régler boot.kernelParams de façon déclarative ; rien n’a été modifié".into());
+    }
+    if Path::new("/run/ostree-booted").exists() {
+        return Err("Système immuable (rpm-ostree) : utiliser « rpm-ostree kargs --append=amdgpu.ppfeaturemask=0xfff7ffff » puis redémarrer ; rien n’a été modifié".into());
+    }
+    caller()?;
+    let _lock = installation_lock()?;
+    if enable {
+        if let Some(place) = overdrive::set_elsewhere() {
+            return Err(format!("ppfeaturemask est déjà défini ({place}) : GameShift ne le modifie pas"));
+        }
+        let mask = overdrive::active_mask().ok_or("Pilote amdgpu non chargé")?;
+        write_fixed(overdrive::CONF, overdrive::content(mask).as_bytes(), 0o644)?;
+        if let Err(error) = rebuild_boot_image() {
+            let _ = fs::remove_file(overdrive::CONF);
+            let _ = rebuild_boot_image();
+            return Err(format!("{error} ; fichier retiré, rien n’a changé"));
+        }
+        println!("OverDrive activé au prochain démarrage.");
+    } else {
+        match fs::remove_file(overdrive::CONF) {
+            Ok(()) => rebuild_boot_image()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.to_string()),
+        }
+        overdrive::mark_off();
+        println!("OverDrive désactivé au prochain démarrage.");
+    }
+    Ok(())
+}
+

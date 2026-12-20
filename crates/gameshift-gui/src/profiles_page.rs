@@ -110,6 +110,16 @@ pub fn update(edit: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<()
         }
     }
 }
+/// Package installs only ever need the account enrolled; AppImage installs may need an update.
+fn install_label(component: bool, current: bool) -> &'static str {
+    if current {
+        "Contrôles GPU activés"
+    } else if profiles::packaged() || !component || !profiles::enrolled() && profiles::component().is_ok_and(|c| profiles::current_component_version(&c)) {
+        "Activer les contrôles GPU"
+    } else {
+        "Mettre à jour les contrôles GPU"
+    }
+}
 pub fn activation() -> gtk::Box {
     let box_ = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let state = label("Contrôles GPU : vérification à la demande");
@@ -117,16 +127,8 @@ pub fn activation() -> gtk::Box {
     buttons.set_selection_mode(gtk::SelectionMode::None);
     buttons.set_max_children_per_line(3);
     let component = profiles::component().ok();
-    let current = component
-        .as_ref()
-        .is_some_and(profiles::current_component_version);
-    let install = gtk::Button::with_label(if current {
-        "Contrôles GPU activés"
-    } else if component.is_some() {
-        "Mettre à jour les contrôles GPU"
-    } else {
-        "Activer les contrôles GPU"
-    });
+    let current = profiles::controls_ready();
+    let install = gtk::Button::with_label(install_label(component.is_some(), current));
     let nix = std::path::Path::new("/etc/NIXOS").exists();
     if nix {
         state.set_text("Nix : surveillance et benchmarks sans helper ; les composants privilégiés demandent une installation déclarative, non fournie dans cette alpha.");
@@ -176,16 +178,10 @@ pub fn activation() -> gtk::Box {
         if now != last && !nix {
             last = now;
             let component = profiles::component().ok();
-            let current = component
-                .as_ref()
-                .is_some_and(profiles::current_component_version);
+            let current = profiles::controls_ready();
             install.set_sensitive(!current);
             install.set_visible(!current);
-            install.set_label(if component.is_some() {
-                "Mettre à jour les contrôles GPU"
-            } else {
-                "Activer les contrôles GPU"
-            });
+            install.set_label(install_label(component.is_some(), current));
         }
         glib::ControlFlow::Continue
     });
@@ -583,7 +579,7 @@ pub fn page() -> gtk::ScrolledWindow {
         "Un profil regroupe des réglages de la carte graphique (ventilation, puissance…). Choisissez ici lesquels GameShift applique, et quand.",
         "gs-dash-muted",
     ));
-    let installed = profiles::component().ok().is_some_and(|c| profiles::current_component_version(&c));
+    let installed = profiles::controls_ready();
     if !installed {
         content.append(&activation());
     }

@@ -31,7 +31,7 @@ def main():
         files.update(p for p in (ROOT / directory).rglob('*') if p.is_file())
     files.update(ROOT / 'docs' / name for name in DOCS)
     files.update(p for p in (ROOT / 'docs/reference').rglob('*') if p.is_file())
-    for name in ['build_appimage.py', 'build_source_archive.py', 'build_control_kit.py', 'AppRun', 'gameshift.desktop', 'gameshift.svg', 'README.md', 'public-pkg-config']:
+    for name in ['build_appimage.py', 'build_deb.py', 'build_source_archive.py', 'build_control_kit.py', 'AppRun', 'gameshift.desktop', 'gameshift.svg', 'README.md', 'public-pkg-config']:
         files.add(ROOT / 'packaging' / name)
     files.update(p for p in (ROOT / 'packaging/control').rglob('*') if p.is_file())
     for name in ['verify-v3.py', 'check-glibc-baseline.py']:

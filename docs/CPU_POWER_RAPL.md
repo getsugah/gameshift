@@ -16,7 +16,9 @@ Les packages complets et distincts sont additionnés. Une lecture partielle n’
 
 La lecture directe avec le compte normal est utilisée lorsqu’elle est autorisée. Si elle est refusée, l’application utilise le **helper GameShift existant**, installé de manière persistante hors du montage AppImage.
 
-Après installation de cette version, ouvrir **GPU → Contrôle → Mettre à jour les contrôles GPU** (ou « Activer » si nécessaire). Cette opération explicite demande une autorisation Polkit. Elle met à jour les composants existants ; elle peut brièvement restaurer les réglages GPU pendant le redémarrage prévu par l’installateur. Les profils personnels sont conservés. Ne pas activer pendant une mesure ou un benchmark.
+Sur Debian 13, le compteur peut être présent et réservé à un compte privilégié. Dans ce cas, le bouton **Configurer l’accès à la puissance CPU** de la carte CPU ouvre **Profils**. Choisir **Activer les contrôles GPU** (ou **Mettre à jour les contrôles GPU**) et valider la demande Polkit pour autoriser le service partagé. Revenir à l’accueil et attendre deux relevés. Avec le paquet Debian, les fichiers du service sont déjà installés.
+
+Avec l’AppImage, ouvrir **GPU → Contrôle → Mettre à jour les contrôles GPU** (ou « Activer » si nécessaire). Cette opération explicite demande une autorisation Polkit. Elle met à jour les composants existants ; elle peut brièvement restaurer les réglages GPU pendant le redémarrage prévu par l’installateur. Les profils personnels sont conservés. Ne pas activer pendant une mesure ou un benchmark.
 
 Le helper annonce `rapl_protocol: 1` dans `/usr/libexec/gameshift-control --component-version`. Un ancien helper portant le même numéro de version est désormais reconnu comme nécessitant cette mise à jour. Les installations Nix restent soumises à l’intégration déclarative déjà requise pour les composants privilégiés.
 

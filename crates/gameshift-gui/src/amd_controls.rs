@@ -587,10 +587,7 @@ impl Page {
         let section = card("Ventilation", "");
         let control = fan_card::control(catalog);
         if control == Control::None {
-            section.append(&text(
-                "Le pilote de cette carte ne permet pas de régler la ventilation. La carte la gère seule.",
-                "gs-dash-muted",
-            ));
+            section.append(&text(fan_card::unavailable_reason(catalog), "gs-dash-muted"));
             return section;
         }
         let changed = self.changed_callback();
@@ -986,12 +983,12 @@ pub fn panel(selected: Rc<RefCell<Option<String>>>) -> gtk::Box {
     root.append(&header);
     root.append(&intro());
     // Activation only stands out while the controller is missing or outdated.
-    let installed = gameshift_profiles::component()
-        .ok()
-        .is_some_and(|c| gameshift_profiles::current_component_version(&c));
+    let installed = gameshift_profiles::controls_ready();
     if !installed {
         root.append(&crate::profiles_page::activation());
     }
+    // Shown only while OverDrive is off or waiting for a reboot.
+    root.append(&crate::overdrive_ui::card());
     let sections = gtk::Box::new(gtk::Orientation::Vertical, 14);
     root.append(&sections);
     let (footer, status, save_row, name, save, automatic, show_save, apply) = footer();

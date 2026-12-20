@@ -1,5 +1,24 @@
 # Journal des changements
 
+## 2026-12-20 — Accès à la puissance CPU expliqué (paquet alpha.7-2)
+
+- Accueil : quand le compteur du processeur est réservé à l'administrateur et que le service GameShift n'est pas activé, la carte Processeur propose « Configurer l'accès à la puissance CPU », qui ouvre Profils. « Activer les contrôles GPU » y autorise le service, qui lit aussi ce compteur.
+- Message d'erreur plus clair, avec la cause renvoyée par le service.
+- Le contrôleur et les permissions du système ne changent pas.
+
+## 2026-12-13 — OverDrive activable depuis GameShift (alpha.7)
+
+- Vérification de l'OverDrive sans droits particuliers : masque du pilote, fichier de GameShift, masque défini ailleurs (ligne de démarrage du noyau, autre fichier modprobe). Quand il n'est pas actif, une carte « OverDrive » s'affiche en haut de Performances › Réglages, et la carte Ventilation d'une RX 7000+ propose « Activer l'OverDrive… ».
+- Activation après confirmation et autorisation Polkit, par le contrôleur : un seul fichier, `/etc/modprobe.d/99-gameshift-overdrive.conf`, qui reprend le masque actuel en n'y ajoutant que le bit OverDrive (0x4000). L'image de démarrage est ensuite régénérée (`update-initramfs`, `dracut` ou `mkinitcpio`) ; si ça échoue, le fichier est retiré. L'effet arrive au prochain redémarrage, et « Annuler l'activation » retire le fichier. GameShift refuse quand le masque est défini ailleurs, sur NixOS et sur les systèmes rpm-ostree (commande à utiliser indiquée).
+- Disponible avec le paquet Debian comme avec l'AppImage : la fonction est dans le contrôleur.
+
+## 2026-12-13 — RX 7000 sans OverDrive (alpha.6)
+
+- Paquet Debian 13 : `packaging/build_deb.py` produit `gameshift_<version>-1_amd64.deb` (3,8 Mo), qui utilise GTK4, libadwaita et Vulkan du système. Les dépendances sont calculées par `dpkg-shlibdeps`, sans erreur `lintian`. Le paquet installe le contrôleur, l'agent, les services systemd, la règle Polkit, le lanceur et l'icône. « Activer les contrôles GPU » ne fait plus qu'autoriser le compte (`gameshift-control --enroll`, une fois). L'AppImage refuse d'écraser une installation par paquet, et « Désinstaller » retire seulement l'autorisation du compte. `apt purge` la supprime aussi.
+- Contrôleur : le pilotage direct `pwm1` n'est plus proposé sur les GPU dont le contrôleur d'énergie est en version 13 ou plus (RX 7000 et plus récentes). Le noyau y refuse l'écriture de `pwm1` (« Invalid argument (os error 22) »). Constaté sur une RX 7800 XT sous Debian 13, noyau 6.12, OverDrive désactivé par défaut.
+- Ventilation (accueil et Réglages) : sur ces cartes, si l'OverDrive est désactivé, GameShift l'explique et indique l'option de démarrage à ajouter (`amdgpu.ppfeaturemask=0xfff7ffff`), au lieu d'échouer.
+- Version incrémentée : « Mettre à jour les contrôles GPU » installe ce contrôleur.
+
 ## 2026-12-08 — Ventilation RX 7000 : un seul envoi au firmware (alpha.5)
 
 - Contrôleur : tous les réglages OverDrive (courbe, vitesse minimale, température visée, limite acoustique, Zero RPM, fréquences, tension) sont écrits, puis validés en un seul envoi. Valider chaque réglage séparément faisait perdre les précédents sur une RX 7800 XT (noyaux 7.2 et 7.3, firmware 80.92) : le pilote ne transmet au firmware que les réglages modifiés depuis l'envoi précédent, et l'envoi du Zero RPM, arrivé en dernier, remettait la courbe, la vitesse minimale ou la température visée en automatique.
